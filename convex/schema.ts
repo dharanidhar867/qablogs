@@ -1,0 +1,15 @@
+import { defineSchema } from "convex/server";
+import { aiTables } from "./ai/schema";
+import { coreTables } from "./core/schema";
+import { ingestionTables } from "./ingestion/schema";
+import { opsTables } from "./ops/schema";
+import { siteTables } from "./sites/schema";
+
+// Each module owns a `<module>/schema.ts` exporting its tables; compose them here.
+export default defineSchema({
+  ...coreTables,
+  ...aiTables,
+  ...opsTables,
+  ...siteTables,
+  ...ingestionTables,
+});
