@@ -6,21 +6,50 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "convex": "convex dev"
   },
   "dependencies": {
+    "@convex-dev/auth": "^2.1.0",
+    "@convex-dev/rate-limiter": "^0.4.3",
+    "@convex-dev/resend": "^0.2.10",
+    "@convex-dev/workflow": "^0.5.1",
+    "@convex-dev/workpool": "^0.5.1",
+    "@joplin/turndown-plugin-gfm": "^1.0.71",
+    "@mozilla/readability": "^0.6.0",
+    "convex": "^1.51.1",
+    "convex-helpers": "^0.1.138",
+    "fast-xml-parser": "^5.12.1",
+    "franc-min": "^6.2.0",
+    "linkedom": "^0.18.15",
+    "marked": "^18.4.0",
     "next": "16.5.0",
+    "officeparser": "^8.9.0",
+    "pdf-lib": "^1.17.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "robots-parser": "^3.1.2",
+    "sanitize-html": "^2.18.2",
+    "turndown": "^7.2.5",
+    "unpdf": "^2.2.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sanitize-html": "^2.16.2",
+    "@types/turndown": "^5.0.6",
+    "convex-test": "^0.0.76",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }
