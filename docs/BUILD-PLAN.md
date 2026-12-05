@@ -94,9 +94,9 @@ Specs: [M03](modules/1a-foundation/M03-onboarding-integrations.md), [M04](module
 
 Specs: [M06](modules/1a-foundation/M06-business-brain.md)
 
-- [ ] **M06.1** Brain tables + BusinessProfile zod schema
+- [x] **M06.1** Brain tables + BusinessProfile zod schema
 - [ ] **M06.2** Chunker (pure, tested)
-- [ ] **M06.3** Voyage client (embed + rerank) with batching
+- [ ] **M06.3** OpenRouter client (embed + rerank) with batching
 - [ ] **M06.4** processSource (contextualise, embed, summary, facts)
 - [ ] **M06.5** Facts merge + conflict detection
 - [ ] **M06.6** Profile synthesis prompt + action

@@ -98,7 +98,7 @@ flowchart LR
 
     subgraph EXT[External services]
         ANTH[Anthropic API<br/>Haiku / Sonnet / Opus 5.5]
-        VOY[Voyage AI<br/>embeddings + rerank]
+        VOY[OpenRouter<br/>embeddings + rerank]
         FC[Firecrawl<br/>JS rendering, map]
         DFS[DataForSEO]
         GSC[Google Search Console API]
@@ -371,7 +371,7 @@ BusinessProfile = {
 flowchart LR
     A[Normalised pages & documents] --> B[Chunk]
     B --> C[Contextualise chunks<br/>Haiku 5.5, Batch API]
-    C --> D[Embed<br/>Voyage]
+    C --> D[Embed<br/>OpenRouter]
     D --> E[(chunks + vector index)]
     A --> F[Extract facts per source<br/>Haiku 5.5, structured]
     F --> G[(facts)]
@@ -398,10 +398,10 @@ Each chunk gets a 1–2 sentence prefix situating it in its document, for exampl
 - The whole source document goes in the cached prefix and chunks are processed one after another against it, so cost is dominated by cache reads.
 - At onboarding this runs synchronously so the profile is ready in minutes. For refreshes it runs through the **Message Batches API** (50% cheaper, results within 24 h).
 
-**3. Embedding (Voyage AI)**
+**3. Embedding (via OpenRouter)**
 
-- Default model is Voyage's current general-purpose model (e.g. `voyage-3.5`, 1024 dims), with `input_type: "document"` for chunks and `"query"` for searches.
-- **Why Voyage:** strong retrieval quality, and the same vendor provides a reranker (one contract, one key). OpenAI `text-embedding-3-small` (1536 dims) is the fallback.
+- Default model is `mongodb/voyage-4-large` (Voyage's retrieval model, 1024 dims) through OpenRouter, with `input_type: "document"` for chunks and `"query"` for searches.
+- **Why OpenRouter:** concentrate.ai (our LLM gateway) has no embedding or rerank models. OpenRouter offers Voyage, OpenAI, Cohere and others for both under one key, so the model is a setting (`brain.embeddingModel`, `brain.rerankModel`). Any model used must output 1024 dims.
 - `embeddingModel` is stored on every chunk. Changing models means a background re-embed into a new vector index and a cut-over, never a mix of models in one index.
 
 **4. Fact extraction (Claude Haiku 5.5, structured output)**
@@ -435,7 +435,7 @@ Used by the Brief and Draft modules, one retrieval per outline section:
 2. **Vector search** (Convex `ctx.vectorSearch` on `chunks.by_embedding`, filter `siteId`): top 40.
 3. **Full-text search** (Convex `searchIndex` on contextualised chunk text, filter `siteId`): top 40.
 4. **Reciprocal Rank Fusion** (k = 60) merges the two lists.
-5. **Rerank** with Voyage rerank and keep the **top 6–8** chunks with relevance above a threshold.
+5. **Rerank** (`mongodb/rerank-3` via OpenRouter) and keep the **top 6–8** chunks with relevance above a threshold.
 6. **Facts boost:** verified facts linked to the retrieved chunks or matching the section entity are always included.
 7. The result is an **evidence pack**: a list of `{ chunkId | factId, text, sourceUrl }`. Every claim in the draft must cite one of these IDs (§10.3).
 
@@ -1061,7 +1061,7 @@ Every tenant table carries `orgId` (and `siteId` where relevant) as the first fi
 
 ### 19.2 Secrets
 
-- **Platform keys** (Anthropic, Voyage, Firecrawl, DataForSEO, image API, Resend, payment keys) are Convex environment variables, separate per deployment (dev / preview / prod).
+- **Platform keys** (concentrate.ai, OpenRouter, Firecrawl, DataForSEO, image API, Resend, payment keys) are Convex environment variables, separate per deployment (dev / preview / prod).
 - **Client credentials** (WordPress application passwords, Google refresh tokens, Shopify/Webflow/Ghost tokens) use **envelope encryption**: AES-256-GCM with a per-record random IV. The master key is in an environment variable (or AWS KMS), and `keyVersion` is stored to allow key rotation. Credentials are decrypted only inside internal actions, never logged, never returned to the browser, and deleted when a client churns or disconnects.
 - Least privilege: WordPress Author/Editor (never Administrator), read-only Google scope, minimum Shopify scopes.
 
@@ -1117,7 +1117,7 @@ All arrive at Convex HTTP actions. Signatures are verified (Stripe, Razorpay, Gi
 | Need | Service | Alternative | Why not build it |
 | --- | --- | --- | --- |
 | LLM | Anthropic API (Haiku / Sonnet / Opus 5.5) | none needed | |
-| Embeddings + rerank | Voyage AI | OpenAI embeddings + Cohere Rerank | |
+| Embeddings + rerank | OpenRouter (Voyage models) | Voyage AI direct; OpenAI embeddings + Cohere Rerank | |
 | JS rendering / hard crawls / URL map | Firecrawl | Browserbase (interactive), Zyte | Convex can't run browsers; a browser fleet is ops-heavy |
 | SEO data + SERP | DataForSEO | Semrush / Ahrefs API (pricier) | Pay-per-call, broad coverage, good for SaaS margins |
 | Search performance | Google Search Console API | none | |
@@ -1172,7 +1172,7 @@ Per-site setup (crawl, embeddings, facts, Opus profile) is about $1–5 one-off.
 | # | Assumption | Alternative |
 | --- | --- | --- |
 | 1 | Convex Auth (email + password) with our own workspaces | Clerk (orgs and invites built in) |
-| 2 | Voyage for embeddings + rerank (1024 dims) | OpenAI embeddings (1536) + Cohere Rerank |
+| 2 | **Decided:** Voyage models (`voyage-4-large`, `rerank-3`, 1024 dims) through OpenRouter | Voyage direct; OpenAI embeddings + Cohere Rerank |
 | 3 | Firecrawl as the rendering tier | Self-hosted Playwright workers on Railway/Fly (cheaper at scale, more ops) |
 | 4 | DataForSEO as the single SEO data vendor | Semrush or Ahrefs API |
 | 5 | Image generator chosen by eval among GPT Image / Imagen / FLUX | Fix one now |

@@ -31,7 +31,7 @@ Create accounts only when their phase starts, except where marked **start early*
 | Vercel | hosting | 1a | connect the GitHub repo; preview deploys per PR |
 | Sentry | M18.1 | 1a | one project for Next.js; add Convex's Sentry integration |
 | concentrate.ai (LLM API) | M01 | 1a | all model calls (Claude via Anthropic/Bedrock/Azure routes). Set a spend limit on the key in its dashboard. Notes: docs/vendor/concentrate.md |
-| Voyage AI | M06 | 1a | embeddings + rerank |
+| OpenRouter | M06 | 1a | embeddings + rerank only (`mongodb/voyage-4-large`, `mongodb/rerank-3`); LLM calls stay on concentrate.ai. Add a small credit balance and set a spend limit on the key |
 | Firecrawl | M04 | 1a | start on the lowest paid plan; check its concurrency limit for M02 pools |
 | Google Cloud (OAuth app) | M03.5 | 2 | **start early, in 1a:** create the OAuth consent screen and submit for verification of the `webmasters.readonly` scope, which can take weeks |
 | DataForSEO | M07 | 1b | pay-as-you-go; top up a small balance |
@@ -65,7 +65,7 @@ GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI
 # M04
 FIRECRAWL_API_KEY, (optional) BROWSERBASE_API_KEY, BROWSERBASE_PROJECT_ID
 # M06
-VOYAGE_API_KEY
+OPENROUTER_API_KEY
 # M07
 DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD
 # M12

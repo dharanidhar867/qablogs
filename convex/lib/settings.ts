@@ -54,6 +54,27 @@ export const SETTINGS_DEFAULTS = {
   "docs.pdfPartPages": 30,
   /** Rows kept verbatim per spreadsheet table; the rest are summarised. */
   "docs.sheetMaxRows": 200,
+  // M06 Business Brain
+  /** OpenRouter embedding model for chunks, queries and the inventory. Must output 1024 dimensions. */
+  "brain.embeddingModel": "mongodb/voyage-4-large",
+  /** OpenRouter rerank model for retrieval. */
+  "brain.rerankModel": "mongodb/rerank-3",
+  "brain.chunkMinTokens": 300,
+  "brain.chunkMaxTokens": 800,
+  /** Evidence items returned per retrieval. */
+  "brain.retrieveK": 8,
+  /** Candidates taken from each of vector and full-text search, before fusion and rerank. */
+  "brain.retrieveCandidates": 40,
+  /** Rerank relevance below this is dropped. */
+  "brain.rerankThreshold": 0.3,
+  /** Budget of the business's strongest original copy sent to profile synthesis. */
+  "brain.profileRawCopyTokens": 30000,
+  /** Most sourceIds / chunkIds kept on one fact. */
+  "brain.factMaxRefs": 20,
+  /** Re-synthesise the profile when this share of sources changed at a refresh… */
+  "brain.resynthChangedShare": 0.2,
+  /** …or when the last synthesis is this many days old. */
+  "brain.resynthMaxAgeDays": 90,
   // M08 Topic Planning
   "planning.horizonWeeks": 3,
   "planning.leadDays": 7,
