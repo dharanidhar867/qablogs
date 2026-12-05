@@ -108,7 +108,7 @@ The total is 105. Convex advises keeping all pools near 100 on Pro, so lower one
 | --- | --- | --- | --- |
 | `siteIngestion` | M04 | M03 `startIngestion`, weekly cron | `crawlRuns.workflowId` |
 | `documentIngestion` | M05 | upload mutation | `sources.workflowId` |
-| `brainBuild` | M06 | end of ingestion | `sites.brainWorkflowId` |
+| `brainBuild` | M06 | siteIngestion completion handler (initial crawl) | run registry, entity `sites/<id>` |
 | `searchIntelligence` | M07 | profile confirmed, monthly cron | `seoRuns.workflowId` |
 | `topicPlanning` | M08 | daily backlog check, monthly re-plan | `planningRuns.workflowId` |
 | `postProduction` | M09–M13 | scheduled at T−7 | `posts.workflowId` |

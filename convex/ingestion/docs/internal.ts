@@ -1,8 +1,10 @@
 import { vResultValidator, vWorkflowId } from "@convex-dev/workflow";
 import { v } from "convex/values";
+import { internal } from "../../_generated/api";
 import { internalMutation, internalQuery } from "../../_generated/server";
 import { getSetting } from "../../lib/settings";
 import { readableError } from "../../ops/runs";
+import { pools } from "../../pools";
 
 /** M05 internal functions for the documentIngestion workflow and owner notes. */
 
@@ -72,8 +74,17 @@ export const saveDocument = internalMutation({
       fetchedAt: now,
       updatedAt: now,
     });
+    // M06 hand-off. While the site is still onboarding, the site's brain build picks the source up
+    // with everything else; after that, each new or changed document or note is processed alone.
+    const site = await ctx.db.get(s.siteId);
+    if (site && BRAIN_LIVE.has(site.status)) {
+      await pools.llmFastPool.enqueueAction(ctx, internal.brain.process.processSource, { sourceId });
+    }
   },
 });
+
+/** Site statuses after the first brain build, when sources are processed one by one. */
+const BRAIN_LIVE = new Set(["brain_review", "active", "paused"]);
 
 export const markDocFailed = internalMutation({
   args: { sourceId: v.id("sources"), error: v.string(), docMeta: v.optional(v.object({ mimeType: v.string(), bytes: v.number(), parser: v.string() })) },

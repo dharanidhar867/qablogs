@@ -47,6 +47,19 @@ export function SiteDetail() {
           <span className="rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700">{STATUS_LABEL[site.status]}</span>
         </div>
       </div>
+      {site.status === "brain_review" && (
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+          <p>Your business profile is ready. Check it and confirm it so we can start planning posts.</p>
+          <Link href={`/sites/${site.id}/business`} className="shrink-0 rounded-md bg-zinc-900 px-4 py-2 text-white">
+            Review profile
+          </Link>
+        </div>
+      )}
+      {(site.status === "active" || site.status === "paused") && (
+        <Link href={`/sites/${site.id}/business`} className="self-start text-sm underline">
+          Your business profile
+        </Link>
+      )}
       <UrlCheck site={site} />
       <Checklist site={site} isOwner={isOwner} />
       {site.status !== "onboarding" && (

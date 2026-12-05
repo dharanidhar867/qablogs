@@ -51,7 +51,7 @@ export const brainTables = {
     vectorTypeKey: v.string(),
     trust: trustValidator,
   })
-    .index("by_source", ["sourceId"])
+    .index("by_source_position", ["sourceId", "position"])
     .index("by_site", ["siteId"])
     .index("by_site_model", ["siteId", "embeddingModel"])
     .vectorIndex("by_embedding", {
@@ -136,6 +136,8 @@ export const brainTables = {
     vectorKey: v.string(),
     gsc28d: v.optional(v.object({ clicks: v.number(), impressions: v.number(), ctr: v.number(), position: v.number() })),
     topQueries: v.optional(v.array(v.string())),
+    /** Fingerprint of the title, summary input and date the row was built from; unchanged posts are skipped. */
+    inputHash: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_site_url", ["siteId", "url"])

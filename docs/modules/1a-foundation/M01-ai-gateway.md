@@ -98,7 +98,7 @@ const result = await runAi(ctx, {
 
 | Model | Tasks | Effort |
 | --- | --- | --- |
-| Haiku 5.5 | url_classify, page_summary, chunk_context, keyword_relevance, cluster_name, duplicate_intent, meta_generate, image_brief, image_qc_alt, claim_extract | low |
+| Haiku 5.5 | url_classify, page_summary, chunk_context, inventory_summary, keyword_relevance, cluster_name, duplicate_intent, meta_generate, image_brief, image_qc_alt, claim_extract | low |
 | | fact_extract, faq_generate, report_narrative | medium |
 | | pdf_transcribe (stream) | low |
 | Sonnet 5.5 | keyword_seeds, editorial_judge, claim_verify (standard) | medium |

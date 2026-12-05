@@ -77,7 +77,7 @@ export const aiTables = {
       cacheWrite: v.number(),
     }),
     costUsd: v.number(),
-    costSource: v.union(v.literal("concentrate"), v.literal("estimate"), v.literal("none")),
+    costSource: v.union(v.literal("concentrate"), v.literal("openrouter"), v.literal("estimate"), v.literal("none")),
     latencyMs: v.number(),
     outcome: outcomeValidator,
     errorCode: v.optional(v.string()),

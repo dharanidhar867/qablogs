@@ -152,8 +152,8 @@ export const updateOwnerNote = orgMutation({
 });
 
 /**
- * Remove a document or note: stops its processing, deletes the file and Markdown. (M06 adds the
- * removal of its chunks and facts here.)
+ * Remove a document or note: stops its processing, deletes the file and Markdown, and schedules
+ * the removal of its chunks, summary and facts (M06.10 `brain.cleanup.removeSource`).
  */
 export const remove = orgMutation({
   args: { sourceId: v.id("sources") },
@@ -166,6 +166,7 @@ export const remove = orgMutation({
     if (s.fileStorageId) await deleteUpload(ctx, ctx.org._id, s.fileStorageId);
     if (s.markdownStorageId) await ctx.storage.delete(s.markdownStorageId);
     await ctx.db.delete(sourceId);
+    await ctx.scheduler.runAfter(0, internal.brain.cleanup.removeSource, { siteId: s.siteId, sourceId });
     await audit(ctx, s.kind === "document" ? "document.removed" : "owner_note.removed", "sources", sourceId, { fileName: s.fileName }, undefined);
   },
 });

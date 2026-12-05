@@ -23,10 +23,14 @@ import { sitePageUrl } from "./urls";
  * retries (a later success overwrites the failure).
  */
 
-type JobArgs = { sourceId: Id<"sources">; crawlRunId: Id<"crawlRuns">; workflowId: string };
-const jobArgs = { sourceId: v.id("sources"), crawlRunId: v.id("crawlRuns"), workflowId: v.string() };
+/** `recheck`: a refresh run (M04.10) re-checking a page we already hold. */
+type JobArgs = { sourceId: Id<"sources">; crawlRunId: Id<"crawlRuns">; workflowId: string; recheck?: boolean };
+const jobArgs = { sourceId: v.id("sources"), crawlRunId: v.id("crawlRuns"), workflowId: v.string(), recheck: v.optional(v.boolean()) };
 
 const PENDING = new Set(["selected", "fetching", "fetch_failed"]);
+/** Pages whose content we hold: a re-check may only replace it with a newer copy. */
+const HELD = new Set(["fetched", "processed", "stale"]);
+const DAY_MS = 86_400_000;
 
 function siteLinks(domain: string, links: string[], base: string): string[] {
   const out = new Set<string>();
@@ -69,6 +73,84 @@ async function fail(ctx: ActionCtx, sourceId: Id<"sources">, error: string, http
   await ctx.runMutation(internal.ingestion.web.internal.markFetchResult, { sourceId, status: "fetch_failed", error, httpStatus, fetchTier });
 }
 
+const errorText = (e: unknown) => (isAppError(e) ? `${e.data.code}: ${e.data.message}` : String(e));
+
+function unchanged(ctx: ActionCtx, sourceId: Id<"sources">, headers?: Record<string, string>) {
+  return ctx.runMutation(internal.ingestion.web.internal.markRecheck, {
+    sourceId,
+    outcome: "unchanged",
+    etag: headers?.etag,
+    lastModifiedHeader: headers?.["last-modified"],
+  });
+}
+
+function recheckFailed(ctx: ActionCtx, sourceId: Id<"sources">, error: string) {
+  return ctx.runMutation(internal.ingestion.web.internal.markRecheck, { sourceId, outcome: "error", error });
+}
+
+/** Saves a re-fetched page only when its content changed; otherwise just notes it unchanged. */
+async function saveIfChanged(ctx: ActionCtx, fc: FetchContext, r: FetchResult): Promise<string> {
+  if (fc.source.contentHash && hashOfResult(r) === fc.source.contentHash) {
+    await unchanged(ctx, fc.source.id, r.headers);
+    return "unchanged_hash";
+  }
+  await save(ctx, fc, r);
+  return "changed";
+}
+
+/** A page read through Firecrawl is re-rendered only when our copy is older than crawl.renderRecheckDays. */
+const renderDue = (fc: FetchContext) => !fc.source.fetchedAt || Date.now() - fc.source.fetchedAt > fc.settings.renderRecheckDays * DAY_MS;
+
+/**
+ * M04.10 re-check of a page we hold, cheapest signal first:
+ *  1. discovery listed it this run with a lastmod no newer than our copy → unchanged, no request;
+ *  2. conditional GET → 304 unchanged, 404/410 removed;
+ *  3. same content hash → unchanged (nothing re-processed downstream).
+ * Rendered pages (site memo or this page escalated before) can't be judged from tier 1, so they
+ * are re-rendered only when due: an unchanged site costs no Firecrawl calls week to week.
+ * A failed check keeps the old content (outcome "error").
+ */
+async function recheckPage(ctx: ActionCtx, fc: FetchContext, c: ReturnType<typeof makeCrawler>, args: JobArgs): Promise<string> {
+  const s = fc.source;
+  if (s.listedThisRun && s.lastmod && s.fetchedAt && s.lastmod <= s.fetchedAt) {
+    await unchanged(ctx, s.id);
+    return "unchanged_lastmod";
+  }
+  try {
+    if (s.wp && fc.profile.wpRestApi) return await saveIfChanged(ctx, fc, await fetchViaWordPress(ctx, fc));
+    const r = await fetchTier1(ctx, c, s.url, s.pageType, { etag: s.etag, lastModified: s.lastModifiedHeader });
+    if (r.status === 304) {
+      await unchanged(ctx, s.id, r.headers);
+      return "unchanged_304";
+    }
+    if (r.status === 404 || r.status === 410) {
+      await ctx.runMutation(internal.ingestion.web.internal.markFetchResult, { sourceId: s.id, status: "skipped", skipReason: "removed", httpStatus: r.status, fetchTier: 1 });
+      return "removed";
+    }
+    const rendered = fc.profile.renderRequired || (s.fetchTier ?? 1) >= 2;
+    if (rendered || r.escalate) {
+      if (renderDue(fc) && firecrawlConfigured()) {
+        await ctx.runMutation(internal.ingestion.web.internal.escalate, { workflowId: args.workflowId, sourceId: s.id, crawlRunId: args.crawlRunId, tier: 2, recheck: true });
+        return "tier2";
+      }
+      if (rendered && r.status < 400) {
+        await unchanged(ctx, s.id);
+        return "unchanged_not_due";
+      }
+      // A page tier 1 used to read is now blocked or thin: keep our copy, flag the run.
+      await recheckFailed(ctx, s.id, r.quality.reasons.join(", ") || `HTTP ${r.status}`);
+      return "error";
+    }
+    if (r.status < 400) return await saveIfChanged(ctx, fc, r);
+    await recheckFailed(ctx, s.id, `HTTP ${r.status}`);
+    return "error";
+  } catch (e) {
+    await recheckFailed(ctx, s.id, errorText(e));
+    if (isAppError(e) && isRetryable(e)) throw e;
+    return "error";
+  }
+}
+
 /** WordPress shortcut: the post/page body from the REST API (clean content, no scraping). */
 async function fetchViaWordPress(ctx: ActionCtx, fc: FetchContext): Promise<FetchResult> {
   const c = makeCrawler(fc.domain, fc.origin, fc.profile.robotsTxt, fc.settings.perDomainRps, fc.profile.crawlDelaySec);
@@ -106,14 +188,18 @@ async function fetchViaWordPress(ctx: ActionCtx, fc: FetchContext): Promise<Fetc
 
 export const page = internalAction({
   args: jobArgs,
-  handler: retryable(async (ctx, { sourceId, crawlRunId, workflowId }: JobArgs): Promise<string> => {
-    const fc: FetchContext | null = await ctx.runQuery(internal.ingestion.web.internal.getFetchContext, { sourceId });
-    if (!fc || !PENDING.has(fc.source.status)) return "skip";
+  handler: retryable(async (ctx, args: JobArgs): Promise<string> => {
+    const { sourceId, crawlRunId, workflowId } = args;
+    const fc: FetchContext | null = await ctx.runQuery(internal.ingestion.web.internal.getFetchContext, { sourceId, crawlRunId });
+    if (!fc) return "skip";
+    const recheck = Boolean(args.recheck) && HELD.has(fc.source.status);
+    if (!recheck && !PENDING.has(fc.source.status)) return "skip";
     const c = makeCrawler(fc.domain, fc.origin, fc.profile.robotsTxt, fc.settings.perDomainRps, fc.profile.crawlDelaySec);
     if (!c.robots.isAllowed(fc.source.url)) {
       await ctx.runMutation(internal.ingestion.web.internal.markFetchResult, { sourceId, status: "skipped", skipReason: "robots" });
       return "robots";
     }
+    if (recheck) return await recheckPage(ctx, fc, c, args);
     try {
       if (fc.source.wp && fc.profile.wpRestApi) {
         await save(ctx, fc, await fetchViaWordPress(ctx, fc));
@@ -152,9 +238,29 @@ export const page = internalAction({
 
 export const pageRendered = internalAction({
   args: { ...jobArgs, tier: v.union(v.literal(2), v.literal(3)) },
-  handler: retryable(async (ctx, { sourceId, crawlRunId, workflowId, tier }: JobArgs & { tier: 2 | 3 }): Promise<string> => {
-    const fc: FetchContext | null = await ctx.runQuery(internal.ingestion.web.internal.getFetchContext, { sourceId });
-    if (!fc || !PENDING.has(fc.source.status)) return "skip";
+  handler: retryable(async (ctx, args: JobArgs & { tier: 2 | 3 }): Promise<string> => {
+    const { sourceId, crawlRunId, workflowId, tier } = args;
+    const fc: FetchContext | null = await ctx.runQuery(internal.ingestion.web.internal.getFetchContext, { sourceId, crawlRunId });
+    if (!fc) return "skip";
+    const recheck = Boolean(args.recheck) && HELD.has(fc.source.status);
+    if (!recheck && !PENDING.has(fc.source.status)) return "skip";
+    if (recheck) {
+      // Re-render of a page we hold: replace it only if the content changed; a failure keeps it.
+      try {
+        const r = await fetchRendered(ctx, fc.source.url, tier, fc.source.pageType);
+        if (r.status === 404 || r.status === 410) {
+          await ctx.runMutation(internal.ingestion.web.internal.markFetchResult, { sourceId, status: "skipped", skipReason: "removed", httpStatus: r.status, fetchTier: tier });
+          return "removed";
+        }
+        if (r.ok || (r.status < 400 && r.quality.textChars > 0)) return await saveIfChanged(ctx, fc, r);
+        await recheckFailed(ctx, sourceId, r.quality.reasons.join(", ") || `HTTP ${r.status}`);
+        return "error";
+      } catch (e) {
+        await recheckFailed(ctx, sourceId, errorText(e));
+        if (isAppError(e) && isRetryable(e)) throw e;
+        return "error";
+      }
+    }
     try {
       const r = await fetchRendered(ctx, fc.source.url, tier, fc.source.pageType);
       if (r.ok) {

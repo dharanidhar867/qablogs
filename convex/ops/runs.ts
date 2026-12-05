@@ -17,6 +17,7 @@ export const WORKFLOW_NAMES = [
   "siteIngestion",
   "documentIngestion",
   "brainBuild",
+  "brainReembed",
   "searchIntelligence",
   "topicPlanning",
   "postProduction",

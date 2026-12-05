@@ -16,11 +16,14 @@ const fetched: string[] = [];
 
 vi.mock("../../lib/node/safeFetch", () => ({
   botUserAgent: () => "BlogEngineBot/0.1",
-  safeFetch: async (url: string) => {
+  safeFetch: async (url: string, opts: { headers?: Record<string, string> } = {}) => {
     fetched.push(url);
     const u = new URL(url);
     const key = `${u.host}${u.pathname}`;
-    const route = routes[`${key}${u.search}`] ?? routes[key] ?? { status: 404, body: "Not found", type: "text/html" };
+    let route = routes[`${key}${u.search}`] ?? routes[key] ?? { status: 404, body: "Not found", type: "text/html" };
+    // Conditional GET: a matching etag gets a 304 with no body.
+    const etag = route.headers?.etag;
+    if (etag && opts.headers?.["if-none-match"] === etag) route = { status: 304, body: "", headers: { etag } };
     const body = Buffer.from(route.body);
     return {
       status: route.status ?? 200,
@@ -225,5 +228,144 @@ describe("domain memo and access", () => {
     await expectAppError(other.as.query(api.ingestion.web.public.runStatus, { siteId }));
     await expectAppError(other.as.query(api.ingestion.web.public.sources, { siteId, paginationOpts: { numItems: 10, cursor: null } }));
     expect(await owner.as.query(api.ingestion.web.public.runStatus, { siteId })).toBeNull();
+  });
+});
+
+// ── M04.10 refresh ───────────────────────────────────────────────────────────────────────
+
+/** After the initial read: the brain has processed every page and the site is live. */
+async function makeLive(t: T, siteId: Id<"sites">) {
+  await t.run(async (ctx) => {
+    await ctx.db.patch(siteId, { status: "active" });
+    for (const s of await ctx.db.query("sources").withIndex("by_site_status", (q) => q.eq("siteId", siteId).eq("status", "fetched")).collect()) {
+      await ctx.db.patch(s._id, { status: "processed" });
+    }
+  });
+}
+
+async function refresh(t: T, siteId: Id<"sites">, force = true) {
+  const r = await t.mutation(internal.ingestion.web.refresh.startForSite, { siteId, force });
+  await drain(t);
+  return r;
+}
+
+const byUrl = async (t: T, siteId: Id<"sites">) => Object.fromEntries((await sourcesOf(t, siteId)).map((s) => [s.url!, s]));
+
+describe("refresh (M04.10)", () => {
+  const d = "roof.example";
+  const sitemap = (paths: Array<[string, string?]>) =>
+    xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(([p, lastmod]) => `<url><loc>https://${d}${p}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`).join("")}</urlset>`);
+  const baseRoutes = (): Record<string, Route> => ({
+    [`${d}/robots.txt`]: { body: `User-agent: *\nSitemap: https://${d}/sitemap.xml\n`, type: "text/plain" },
+    [`${d}/`]: { body: htmlPage("Roof Co", para("Roof repair")), headers: { etag: '"home-v1"' } },
+    [`${d}/about`]: { body: htmlPage("About", para("Our roofers")) },
+    [`${d}/services/roofing`]: { body: htmlPage("Roofing", para("New roofs")) },
+    [`${d}/blog/first-post`]: { body: htmlPage("First post", para("Gutter care")) },
+    [`${d}/sitemap.xml`]: sitemap([["/"], ["/about"], ["/services/roofing"], ["/blog/first-post", "2026-01-01"]]),
+  });
+
+  test("unchanged site: nothing re-read or re-processed; then changes, new pages and removals are found", { timeout: 90_000 }, async () => {
+    process.env.FIRECRAWL_API_KEY = "fc-test";
+    routes = baseRoutes();
+    const t = newTest();
+    const { owner, siteId } = await setup(t, d);
+    await owner.as.mutation(api.sites.public.startIngestion, { siteId });
+    await drain(t);
+    expect((await runOf(t, siteId)).stats).toMatchObject({ fetched: 4 });
+    await makeLive(t, siteId);
+    const before = await byUrl(t, siteId);
+
+    // 1. Nothing changed.
+    fetched.length = 0;
+    expect(await refresh(t, siteId)).toEqual({ started: true });
+    let run = await runOf(t, siteId);
+    expect(run).toMatchObject({ mode: "refresh", status: "completed" });
+    expect(run.stats).toMatchObject({ fetched: 4, failed: 0, unchanged: 4, added: 0, changed: 0, removed: 0 });
+    expect(firecrawl).not.toHaveBeenCalled();
+    // The blog post's sitemap lastmod is older than our copy: not even requested.
+    expect(fetched.some((u) => u.endsWith("/blog/first-post"))).toBe(false);
+    let now = await byUrl(t, siteId);
+    for (const [url, s] of Object.entries(now)) {
+      expect(s).toMatchObject({ status: "processed", refreshOutcome: "unchanged", markdownStorageId: before[url].markdownStorageId });
+    }
+    expect((await owner.as.query(api.sites.public.get, { siteId }))!.status).toBe("active");
+
+    // A second refresh this week is skipped unless forced.
+    expect(await t.mutation(internal.ingestion.web.refresh.startForSite, { siteId })).toEqual({ started: false, reason: "recent" });
+
+    // 2. About changed, roofing is gone, gutters is new, the blog post left the sitemap but still exists.
+    routes = baseRoutes();
+    routes[`${d}/about`] = { body: htmlPage("About", para("Our roofers since 1990")) };
+    delete routes[`${d}/services/roofing`];
+    routes[`${d}/services/gutters`] = { body: htmlPage("Gutters", para("Gutter installs")) };
+    routes[`${d}/sitemap.xml`] = sitemap([["/"], ["/about"], ["/services/roofing"], ["/services/gutters"]]);
+    await refresh(t, siteId);
+    run = await runOf(t, siteId);
+    expect(run.status).toBe("completed");
+    expect(run.stats).toMatchObject({ unchanged: 2, added: 1, changed: 1, removed: 1 });
+    now = await byUrl(t, siteId);
+    expect(now[`https://${d}/about`]).toMatchObject({ status: "fetched", refreshOutcome: "changed" });
+    expect(now[`https://${d}/about`].markdownStorageId).not.toBe(before[`https://${d}/about`].markdownStorageId);
+    expect(now[`https://${d}/services/roofing`]).toMatchObject({ status: "skipped", skipReason: "removed", refreshOutcome: "removed" });
+    expect(now[`https://${d}/services/gutters`]).toMatchObject({ status: "fetched", refreshOutcome: "new" });
+    expect(now[`https://${d}/blog/first-post`]).toMatchObject({ status: "processed", refreshOutcome: "unchanged" });
+    expect(now[`https://${d}/`]).toMatchObject({ status: "processed", refreshOutcome: "unchanged" });
+    expect(firecrawl).not.toHaveBeenCalled();
+  });
+
+  test("a failed re-check keeps the page's content; most pages failing fails the run, not the site", { timeout: 90_000 }, async () => {
+    routes = baseRoutes();
+    const t = newTest();
+    const { owner, siteId } = await setup(t, d);
+    await owner.as.mutation(api.sites.public.startIngestion, { siteId });
+    await drain(t);
+    await makeLive(t, siteId);
+    // The server now errors on every page (the sitemap and home still answer). The sitemap also
+    // stopped giving the blog post's lastmod, so the old date must not be trusted to skip it.
+    for (const p of ["about", "services/roofing", "blog/first-post"]) routes[`${d}/${p}`] = { status: 500, body: "oops" };
+    routes[`${d}/sitemap.xml`] = sitemap([["/"], ["/about"], ["/services/roofing"], ["/blog/first-post"]]);
+    await refresh(t, siteId);
+    const run = await runOf(t, siteId);
+    expect(run).toMatchObject({ mode: "refresh", status: "failed" });
+    const now = await byUrl(t, siteId);
+    expect(now[`https://${d}/about`]).toMatchObject({ status: "processed", refreshOutcome: "error" });
+    expect(now[`https://${d}/about`].lastError).toMatch(/500/);
+    expect((await owner.as.query(api.sites.public.get, { siteId }))!.status).toBe("active");
+  });
+
+  test("rendered pages aren't re-rendered until crawl.renderRecheckDays have passed", { timeout: 90_000 }, async () => {
+    process.env.FIRECRAWL_API_KEY = "fc-test";
+    const s = "app.example";
+    const shell = `<!doctype html><html><head><title>App</title></head><body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div></body></html>`;
+    const paths = ["", "about", "pricing"];
+    routes = {
+      ...Object.fromEntries(paths.map((p) => [`${s}/${p}`, { body: shell }])),
+      [`${s}/sitemap.xml`]: xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((p) => `<url><loc>https://${s}/${p}</loc></url>`).join("")}</urlset>`),
+    };
+    const t = newTest();
+    const { owner, siteId } = await setup(t, s);
+    await owner.as.mutation(api.sites.public.startIngestion, { siteId });
+    await drain(t);
+    expect(firecrawl).toHaveBeenCalledTimes(3);
+    await makeLive(t, siteId);
+
+    await refresh(t, siteId);
+    expect(firecrawl).toHaveBeenCalledTimes(3);
+    expect((await runOf(t, siteId)).stats).toMatchObject({ unchanged: 3, changed: 0 });
+
+    // Due (a negative age limit makes every copy too old): re-rendered, same content → unchanged.
+    await t.run((ctx) => ctx.db.insert("settings", { scope: "global", key: "crawl.renderRecheckDays", value: -1, updatedAt: 0 }));
+    await refresh(t, siteId);
+    expect(firecrawl).toHaveBeenCalledTimes(6);
+    expect((await runOf(t, siteId)).stats).toMatchObject({ unchanged: 3, changed: 0 });
+    for (const src of Object.values(await byUrl(t, siteId))) expect(src.status).toBe("processed");
+  });
+
+  test("only active sites are refreshed; the cron spreads one start per active site", async () => {
+    const t = newTest();
+    const { siteId } = await setup(t, d);
+    expect(await t.mutation(internal.ingestion.web.refresh.startForSite, { siteId })).toEqual({ started: false, reason: "status_onboarding" });
+    await t.run((ctx) => ctx.db.patch(siteId, { status: "active" }));
+    expect(await t.mutation(internal.ingestion.web.refresh.startAll, {})).toBe(1);
   });
 });
