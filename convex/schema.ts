@@ -1,5 +1,6 @@
 import { defineSchema } from "convex/server";
 import { aiTables } from "./ai/schema";
+import { brainTables } from "./brain/schema";
 import { coreTables } from "./core/schema";
 import { ingestionTables } from "./ingestion/schema";
 import { opsTables } from "./ops/schema";
@@ -12,4 +13,5 @@ export default defineSchema({
   ...opsTables,
   ...siteTables,
   ...ingestionTables,
+  ...brainTables,
 });

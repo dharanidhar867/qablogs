@@ -94,18 +94,18 @@ Specs: [M03](modules/1a-foundation/M03-onboarding-integrations.md), [M04](module
 
 Specs: [M06](modules/1a-foundation/M06-business-brain.md)
 
-- [ ] **M06.1** Brain tables + BusinessProfile zod schema
-- [ ] **M06.2** Chunker (pure, tested)
-- [ ] **M06.3** Voyage client (embed + rerank) with batching
-- [ ] **M06.4** processSource (contextualise, embed, summary, facts)
-- [ ] **M06.5** Facts merge + conflict detection
-- [ ] **M06.6** Profile synthesis prompt + action
-- [ ] **M06.7** Profile review UI (portal) + confirm flow
-- [ ] **M06.8** Inventory build
-- [ ] **M06.9** Hybrid retrieval + admin playground
+- [x] **M06.1** Brain tables + BusinessProfile zod schema
+- [x] **M06.2** Chunker (pure, tested)
+- [x] **M06.3** OpenRouter client (embed + rerank) with batching
+- [x] **M06.4** processSource (contextualise, embed, summary, facts)
+- [x] **M06.5** Facts merge + conflict detection
+- [x] **M06.6** Profile synthesis prompt + action
+- [x] **M06.7** Profile review UI (portal) + confirm flow
+- [x] **M06.8** Inventory build
+- [x] **M06.9** Hybrid retrieval + admin playground
 - [x] ~~**M01.7** Batch submit + poller + callback delivery~~ (dropped: concentrate.ai has no batch API; bulk work runs through the workpool)
-- [ ] **M04.10** Refresh mode (conditional GET, hash diff, removals) + weekly cron
-- [ ] **M06.10** Refresh rules + cleanup + re-embed migration job
+- [x] **M04.10** Refresh mode (conditional GET, hash diff, removals) + weekly cron
+- [x] **M06.10** Refresh rules + cleanup + re-embed migration job
 
 **Done when (exit of phase 1a):**
 - a 150-page site goes from URL to a draft profile in under 15 minutes

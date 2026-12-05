@@ -1,6 +1,7 @@
 import { vResultValidator, vWorkflowId } from "@convex-dev/workflow";
 import { v } from "convex/values";
 import { internal } from "../../_generated/api";
+import { startBrainBuild } from "../../brain/start";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "../../_generated/server";
 import { appError } from "../../lib/errors";
@@ -161,11 +162,15 @@ export const upsertDiscovered = internalMutation({
           crawlRunId,
           discoveredVia: existing.discoveredVia ?? item.via,
           discoveredTitle: item.title ?? existing.discoveredTitle,
-          lastmod: item.lastmod ?? existing.lastmod,
+          // This listing's lastmod, even when absent: refresh skips a page on lastmod alone, so a
+          // date the sitemap no longer gives must not be trusted (M04.10).
+          lastmod: item.lastmod,
           publishedAt: item.publishedAt ?? existing.publishedAt,
           wp: item.wp ?? existing.wp,
           ...(item.pageType && existing.pageTypeBy !== "llm" ? { pageType: item.pageType, pageTypeBy: item.pageTypeBy } : {}),
           ...(keep ? {} : { status: "discovered" as const, skipReason: undefined }),
+          lastSeenAt: now,
+          refreshOutcome: undefined,
           updatedAt: now,
         });
       } else {
@@ -184,6 +189,7 @@ export const upsertDiscovered = internalMutation({
           publishedAt: item.publishedAt,
           wp: item.wp,
           crawlRunId,
+          lastSeenAt: now,
           createdAt: now,
           updatedAt: now,
         });
@@ -203,6 +209,37 @@ export const setRunInfo = internalMutation({
       stats: { ...run.stats, ...(discovered !== undefined ? { discovered } : {}), ...(selected !== undefined ? { selected } : {}) },
       ...(discoveryMethods ? { discoveryMethods } : {}),
     });
+  },
+});
+
+/** Statuses of a page whose content we hold. */
+const HELD = ["fetched", "processed", "stale"] as const;
+
+/**
+ * Refresh runs (M04.10): pages we hold that discovery didn't list this time join the run too, so
+ * they are re-checked. Only a 404/410 removes a page; a sitemap that got shorter never does.
+ */
+export const adoptHeldPages = internalMutation({
+  args: { crawlRunId: v.id("crawlRuns") },
+  handler: async (ctx, { crawlRunId }): Promise<{ held: number; adopted: number }> => {
+    const run = await ctx.db.get(crawlRunId);
+    if (!run) throw appError("NOT_FOUND", "Crawl run not found");
+    let held = 0;
+    let adopted = 0;
+    for (const status of HELD) {
+      const rows = await ctx.db
+        .query("sources")
+        .withIndex("by_site_status", (q) => q.eq("siteId", run.siteId).eq("status", status))
+        .take(5_000);
+      for (const s of rows) {
+        if (s.kind !== "page" || !s.url) continue;
+        held++;
+        if (s.crawlRunId === crawlRunId) continue;
+        await ctx.db.patch(s._id, { crawlRunId, refreshOutcome: undefined, updatedAt: Date.now() });
+        adopted++;
+      }
+    }
+    return { held, adopted };
   },
 });
 
@@ -291,6 +328,16 @@ export const enqueueFetches = internalMutation({
         .withIndex("by_site_status", (q) => q.eq("siteId", run.siteId).eq("status", "selected"))
         .take(1_000)
     ).filter((s) => s.crawlRunId === crawlRunId);
+    // A refresh also re-checks every page we hold (conditional GET / hash: cheap when unchanged).
+    const held =
+      run.mode === "refresh"
+        ? (
+            await ctx.db
+              .query("sources")
+              .withIndex("by_site_run", (q) => q.eq("siteId", run.siteId).eq("crawlRunId", crawlRunId))
+              .take(5_000)
+          ).filter((s) => s.kind === "page" && (HELD as readonly string[]).includes(s.status))
+        : [];
     const profile = await ctx.db
       .query("siteCrawlProfile")
       .withIndex("by_site", (q) => q.eq("siteId", run.siteId))
@@ -303,20 +350,24 @@ export const enqueueFetches = internalMutation({
       name: "fetch",
       pool: "crawlPool",
       fn: internal.ingestion.web.fetch.page,
-      items: selected.map((s) => ({ sourceId: s._id, crawlRunId, workflowId })),
+      items: [
+        ...selected.map((s) => ({ sourceId: s._id, crawlRunId, workflowId })),
+        ...held.map((s) => ({ sourceId: s._id, crawlRunId, workflowId, recheck: true })),
+      ],
       orgId: run.orgId,
       progress: [25, 95],
       staggerMs,
     });
-    return selected.length;
+    return selected.length + held.length;
   },
 });
 
 export const getFetchContext = internalQuery({
-  args: { sourceId: v.id("sources") },
-  handler: async (ctx, { sourceId }) => {
+  args: { sourceId: v.id("sources"), crawlRunId: v.optional(v.id("crawlRuns")) },
+  handler: async (ctx, { sourceId, crawlRunId }) => {
     const s = await ctx.db.get(sourceId);
     if (!s || !s.url) return null;
+    const run = crawlRunId ? await ctx.db.get(crawlRunId) : null;
     const site = await ctx.db.get(s.siteId);
     const profile = await ctx.db
       .query("siteCrawlProfile")
@@ -335,6 +386,12 @@ export const getFetchContext = internalQuery({
         lastModifiedHeader: s.lastModifiedHeader ?? null,
         title: s.discoveredTitle ?? null,
         publishedAt: s.publishedAt ?? null,
+        contentHash: s.contentHash ?? null,
+        fetchedAt: s.fetchedAt ?? null,
+        fetchTier: s.fetchTier ?? null,
+        lastmod: s.lastmod ?? null,
+        /** Discovery listed the URL during this run (so its lastmod is current). */
+        listedThisRun: Boolean(run && s.lastSeenAt !== undefined && s.lastSeenAt >= run.startedAt),
       },
       siteId: s.siteId,
       domain: site.domain,
@@ -349,6 +406,7 @@ export const getFetchContext = internalQuery({
         perDomainRps: await getSetting(ctx, "crawl.perDomainRps", scope),
         tier3Enabled: await getSetting(ctx, "crawl.tier3Enabled", scope),
         rawHtmlRetentionDays: await getSetting(ctx, "crawl.rawHtmlRetentionDays", scope),
+        renderRecheckDays: await getSetting(ctx, "crawl.renderRecheckDays", scope),
       },
     };
   },
@@ -378,15 +436,22 @@ export const recordTier1 = internalMutation({
 
 /** Hand a page to the Firecrawl pool (tier 2 or 3) as part of the same fan-out. */
 export const escalate = internalMutation({
-  args: { workflowId: v.string(), sourceId: v.id("sources"), crawlRunId: v.id("crawlRuns"), tier: v.union(v.literal(2), v.literal(3)) },
-  handler: async (ctx, { workflowId, sourceId, crawlRunId, tier }): Promise<void> => {
-    await ctx.db.patch(sourceId, { status: "fetching", updatedAt: Date.now() });
+  args: {
+    workflowId: v.string(),
+    sourceId: v.id("sources"),
+    crawlRunId: v.id("crawlRuns"),
+    tier: v.union(v.literal(2), v.literal(3)),
+    recheck: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { workflowId, sourceId, crawlRunId, tier, recheck }): Promise<void> => {
+    // A re-check keeps the page's status (and content) until the rendered copy is in.
+    if (!recheck) await ctx.db.patch(sourceId, { status: "fetching", updatedAt: Date.now() });
     await extendFanOut(ctx, {
       workflowId,
       name: "fetch",
       pool: "firecrawlPool",
       fn: internal.ingestion.web.fetch.pageRendered,
-      items: [{ sourceId, crawlRunId, workflowId, tier }],
+      items: [{ sourceId, crawlRunId, workflowId, tier, ...(recheck ? { recheck } : {}) }],
     });
   },
 });
@@ -422,11 +487,20 @@ export const saveFetched = internalMutation({
       if (f.rawHtmlStorageId) await ctx.storage.delete(f.rawHtmlStorageId);
       return;
     }
+    const now = Date.now();
+    const held = (HELD as readonly string[]).includes(s.status);
+    if (held && s.contentHash === f.contentHash) {
+      // Same content: keep the page as it is (no re-processing), only note the new validators.
+      await ctx.storage.delete(f.markdownStorageId);
+      if (f.rawHtmlStorageId) await ctx.storage.delete(f.rawHtmlStorageId);
+      await ctx.db.patch(sourceId, { etag: f.etag, lastModifiedHeader: f.lastModifiedHeader, refreshOutcome: "unchanged", lastError: undefined, updatedAt: now });
+      return;
+    }
     // A retried job replaces the previous files.
     if (s.markdownStorageId && s.markdownStorageId !== f.markdownStorageId) await ctx.storage.delete(s.markdownStorageId);
     if (s.rawHtmlStorageId && s.rawHtmlStorageId !== f.rawHtmlStorageId) await ctx.storage.delete(s.rawHtmlStorageId);
-    const now = Date.now();
     await ctx.db.patch(sourceId, {
+      refreshOutcome: held || s.contentHash ? "changed" : "new",
       ...f,
       internalLinks: f.internalLinks.slice(0, MAX_LINKS),
       title: f.title ?? s.discoveredTitle,
@@ -452,23 +526,63 @@ export const markFetchResult = internalMutation({
   handler: async (ctx, { sourceId, status, error, skipReason, httpStatus, fetchTier }): Promise<void> => {
     const s = await ctx.db.get(sourceId);
     if (!s) return;
-    await ctx.db.patch(sourceId, { status, lastError: error?.slice(0, 500), skipReason, httpStatus, fetchTier, updatedAt: Date.now() });
+    await ctx.db.patch(sourceId, {
+      status,
+      lastError: error?.slice(0, 500),
+      skipReason,
+      httpStatus,
+      fetchTier,
+      refreshOutcome: skipReason === "removed" ? "removed" : status === "fetch_failed" ? "error" : undefined,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+/**
+ * A re-checked page (M04.10) that we keep as it is: unchanged (304, same hash, or not due for a
+ * re-render), or a failed check, which keeps the old content and records the error.
+ */
+export const markRecheck = internalMutation({
+  args: {
+    sourceId: v.id("sources"),
+    outcome: v.union(v.literal("unchanged"), v.literal("error")),
+    etag: v.optional(v.string()),
+    lastModifiedHeader: v.optional(v.string()),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, { sourceId, outcome, etag, lastModifiedHeader, error }): Promise<void> => {
+    const s = await ctx.db.get(sourceId);
+    if (!s) return;
+    await ctx.db.patch(sourceId, {
+      refreshOutcome: outcome,
+      ...(etag ? { etag } : {}),
+      ...(lastModifiedHeader ? { lastModifiedHeader } : {}),
+      lastError: outcome === "error" ? error?.slice(0, 500) : undefined,
+      updatedAt: Date.now(),
+    });
   },
 });
 
 // ---------------------------------------------------------------- finish
 
 async function countRun(ctx: MutationCtx, run: Doc<"crawlRuns">) {
-  const stats = { ...run.stats, fetched: 0, failed: 0, tier2: 0, tier3: 0 };
+  const stats = { ...run.stats, fetched: 0, failed: 0, tier2: 0, tier3: 0, unchanged: 0, added: 0, changed: 0, removed: 0 };
   let attempted = 0;
   for await (const s of ctx.db.query("sources").withIndex("by_site_run", (q) => q.eq("siteId", run.siteId).eq("crawlRunId", run._id))) {
-    if (s.status === "fetched" || s.status === "processed") {
+    const held = (HELD as readonly string[]).includes(s.status);
+    // A failed re-check keeps the old content but counts as a failure of this run.
+    const recheckFailed = held && s.refreshOutcome === "error";
+    if (held && !recheckFailed) {
       stats.fetched++;
       if (s.fetchTier === 2) stats.tier2++;
       if (s.fetchTier === 3) stats.tier3++;
     }
-    if (s.status === "fetch_failed") stats.failed++;
-    if (s.status === "fetched" || s.status === "processed" || s.status === "fetch_failed" || s.status === "selected" || s.status === "fetching") attempted++;
+    if (s.status === "fetch_failed" || recheckFailed) stats.failed++;
+    if (held || s.status === "fetch_failed" || s.status === "selected" || s.status === "fetching") attempted++;
+    if (s.refreshOutcome === "unchanged") stats.unchanged++;
+    if (s.refreshOutcome === "new") stats.added++;
+    if (s.refreshOutcome === "changed") stats.changed++;
+    if (s.refreshOutcome === "removed") stats.removed++;
   }
   return { stats, attempted };
 }
@@ -495,6 +609,16 @@ export const onIngestionComplete = internalMutation({
     if (result.kind === "success") {
       await ctx.db.patch(run._id, { status: "completed", endedAt: now });
       // The site stays `ingesting` until M06 drafts the profile (ingesting → brain_review).
+      if (run.mode === "initial") {
+        const site = await ctx.db.get(run.siteId);
+        if (site?.status === "ingesting") await startBrainBuild(ctx, site);
+      }
+      // A refresh leaves new/changed pages `fetched` and gone ones `skipped: removed`, each with its
+      // refreshOutcome; brainBuild (refresh mode, M06.10) processes them and applies the profile rules.
+      if (run.mode === "refresh") {
+        const site = await ctx.db.get(run.siteId);
+        if (site?.status === "active") await startBrainBuild(ctx, site, { mode: "refresh", crawlRunId: run._id });
+      }
       return;
     }
     const { stats } = await countRun(ctx, run);
@@ -540,10 +664,15 @@ export type FetchContext = {
     lastModifiedHeader: string | null;
     title: string | null;
     publishedAt: number | null;
+    contentHash: string | null;
+    fetchedAt: number | null;
+    fetchTier: number | null;
+    lastmod: number | null;
+    listedThisRun: boolean;
   };
   siteId: Id<"sites">;
   domain: string;
   origin: string;
   profile: { robotsTxt: string | null; crawlDelaySec: number | null; renderRequired: boolean; wpRestApi: boolean };
-  settings: { perDomainRps: number; tier3Enabled: boolean; rawHtmlRetentionDays: number };
+  settings: { perDomainRps: number; tier3Enabled: boolean; rawHtmlRetentionDays: number; renderRecheckDays: number };
 };

@@ -29,7 +29,20 @@ export const crawlStatsValidator = v.object({
   tier2: v.number(),
   tier3: v.number(),
   unchanged: v.number(),
+  /** Refresh runs (M04.10): pages new to us, changed since last read, and gone (404/410). */
+  added: v.optional(v.number()),
+  changed: v.optional(v.number()),
+  removed: v.optional(v.number()),
 });
+
+/** What the last crawl run found for a page (M04.10); M06.10 re-processes "new" and "changed". */
+export const refreshOutcomeValidator = v.union(
+  v.literal("new"),
+  v.literal("changed"),
+  v.literal("unchanged"),
+  v.literal("removed"),
+  v.literal("error"),
+);
 
 export const ingestionTables = {
   /**
@@ -119,6 +132,10 @@ export const ingestionTables = {
     lastError: v.optional(v.string()),
     /** The crawl run that last selected this source. */
     crawlRunId: v.optional(v.id("crawlRuns")),
+    /** When discovery last listed this URL (sitemap, API, feed…); older than the run = no longer listed. */
+    lastSeenAt: v.optional(v.number()),
+    /** Result of the latest crawl run for this page (M04.10). An error on a re-check keeps the old content. */
+    refreshOutcome: v.optional(refreshOutcomeValidator),
     workflowId: v.optional(v.string()),
     /** M05.5 owner notes: the text as written (also stored as Markdown for M06). */
     noteText: v.optional(v.string()),

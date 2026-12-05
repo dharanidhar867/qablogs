@@ -297,7 +297,8 @@ export const run = internalAction({
     // Fallbacks only for sites with no sitemap, API or feed at all (a small sitemap is still the
     // site's own list of pages; Firecrawl map would spend a credit to add little).
     const needFallback = methods.length === 0 || found.size < FALLBACK_BELOW;
-    if (needFallback && (await fromFirecrawlMap(ctx, c, found))) methods.push("firecrawl_map");
+    // A refresh never pays for a map: the pages we hold are re-checked anyway, and BFS is free.
+    if (needFallback && rc.mode === "initial" && (await fromFirecrawlMap(ctx, c, found))) methods.push("firecrawl_map");
     if (needFallback && found.size < ENOUGH && (await fromBfs(ctx, c, found, rc.settings.bfsMaxPages, deadline))) methods.push("bfs");
 
     const items = [...found.items.values()].map((i) => {

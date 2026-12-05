@@ -1,4 +1,6 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import type { MutationCtx } from "../_generated/server";
 import { audit } from "../lib/audit";
 import { appError } from "../lib/errors";
 import { adminMutation, staffQuery } from "../lib/functions";
@@ -25,6 +27,12 @@ export const list = staffQuery({
 });
 
 const PLAN_KEYS = new Set<string>(["starter", "growth", "premium", "internal"]);
+
+/** Settings whose change must be acted on, not just read next time. */
+async function onSettingChanged(ctx: MutationCtx, key: string): Promise<void> {
+  // A new embedding model means re-embedding every affected site (M06.10).
+  if (key === "brain.embeddingModel") await ctx.scheduler.runAfter(0, internal.brain.reembed.checkAll, {});
+}
 
 export const set = adminMutation({
   args: {
@@ -59,6 +67,7 @@ export const set = adminMutation({
       const id = await ctx.db.insert("settings", row);
       await audit(ctx, "setting.created", "settings", id, undefined, value);
     }
+    await onSettingChanged(ctx, key);
   },
 });
 
@@ -69,5 +78,6 @@ export const remove = adminMutation({
     if (!existing) return;
     await ctx.db.delete(settingId);
     await audit(ctx, "setting.removed", "settings", settingId, { key: existing.key, value: existing.value }, undefined);
+    await onSettingChanged(ctx, existing.key);
   },
 });

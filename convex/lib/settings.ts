@@ -44,6 +44,10 @@ export const SETTINGS_DEFAULTS = {
   "crawl.llmClassifyMax": 600,
   /** Pages the breadth-first fallback fetches to find links (sites with no sitemap and no Firecrawl). */
   "crawl.bfsMaxPages": 100,
+  /** Weekly refresh: pages read through Firecrawl are re-rendered only when our copy is older than this. */
+  "crawl.renderRecheckDays": 28,
+  /** Weekly refresh: skip a site whose last refresh ended less than this many days ago. */
+  "crawl.refreshMinDays": 6,
   // M05 Document Ingestion
   "docs.maxBytes": 50 * 1024 * 1024,
   /** Comma-separated: pdf, docx, pptx, xlsx, csv, txt, md. */
@@ -54,6 +58,39 @@ export const SETTINGS_DEFAULTS = {
   "docs.pdfPartPages": 30,
   /** Rows kept verbatim per spreadsheet table; the rest are summarised. */
   "docs.sheetMaxRows": 200,
+  // M06 Business Brain
+  /** OpenRouter embedding model for chunks, queries and the inventory. Must output 1024 dimensions. */
+  "brain.embeddingModel": "mongodb/voyage-4-large",
+  /** OpenRouter rerank model for retrieval. */
+  "brain.rerankModel": "mongodb/rerank-3",
+  "brain.chunkMinTokens": 300,
+  "brain.chunkMaxTokens": 800,
+  /** Evidence items returned per retrieval. */
+  "brain.retrieveK": 8,
+  /** Candidates taken from each of vector and full-text search, before fusion and rerank. */
+  "brain.retrieveCandidates": 40,
+  /** Rerank relevance below this is dropped. */
+  "brain.rerankThreshold": 0.3,
+  /** Budget of the business's strongest original copy sent to profile synthesis. */
+  "brain.profileRawCopyTokens": 30000,
+  /** Documents longer than this get their outline, not their full text, as chunk-context input. */
+  "brain.contextDocMaxTokens": 40000,
+  /** Chunks contextualised per Haiku call (the document is cached across calls). */
+  "brain.contextBatchSize": 20,
+  /** Chunk text per fact-extraction call. */
+  "brain.factBatchTokens": 12000,
+  /** Text from the start of a source sent to the summary call. */
+  "brain.summaryInputTokens": 12000,
+  /** Most blog posts kept in the content inventory (older title-only posts included). */
+  "brain.inventoryMaxPosts": 2000,
+  /** Blog posts summarised per Haiku call when building the inventory. */
+  "brain.inventoryBatchSize": 40,
+  /** Most sourceIds / chunkIds kept on one fact. */
+  "brain.factMaxRefs": 20,
+  /** Re-synthesise the profile when this share of sources changed at a refresh… */
+  "brain.resynthChangedShare": 0.2,
+  /** …or when the last synthesis is this many days old. */
+  "brain.resynthMaxAgeDays": 90,
   // M08 Topic Planning
   "planning.horizonWeeks": 3,
   "planning.leadDays": 7,

@@ -1,6 +1,6 @@
 # M05: Document Ingestion
 
-**Status: built.** This spec describes the code as implemented. The M06 hand-off (`processSource`, and chunk and fact removal on delete) is added when M06 lands.
+**Status: built.** This spec describes the code as implemented. M06 hand-off: saved documents and notes are processed by `processSource` (M06.4, built); deleting a document schedules `brain.cleanup.removeSource` (M06.10, built), which removes its chunks and summary and detaches it from its facts.
 
 **Purpose:** turn uploaded files (brochures, service menus, price lists, decks, FAQs) and owner notes into the same normalised Markdown `sources` that website pages produce, so the Brain treats them identically.
 
