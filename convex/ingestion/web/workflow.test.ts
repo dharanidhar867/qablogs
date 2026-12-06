@@ -229,6 +229,25 @@ describe("domain memo and access", () => {
     await expectAppError(other.as.query(api.ingestion.web.public.sources, { siteId, paginationOpts: { numItems: 10, cursor: null } }));
     expect(await owner.as.query(api.ingestion.web.public.runStatus, { siteId })).toBeNull();
   });
+
+  test('the "read" filter lists fetched and processed pages, nothing else', async () => {
+    const t = newTest();
+    const { owner, siteId } = await setup(t, "acme.example");
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (const [path, status] of [["/a", "fetched"], ["/b", "processed"], ["/c", "fetch_failed"], ["/d", "skipped"], ["/e", "selected"]] as const) {
+        await ctx.db.insert("sources", {
+          orgId: owner.orgId, siteId, kind: "page", url: `https://acme.example${path}`, pageType: "service",
+          priority: 1, status, createdAt: now, updatedAt: now,
+        });
+      }
+    });
+    const page = await owner.as.query(api.ingestion.web.public.sources, { siteId, status: "read", paginationOpts: { numItems: 10, cursor: null } });
+    expect(page.page.map((s) => [s.url, s.status])).toEqual([
+      ["https://acme.example/a", "fetched"],
+      ["https://acme.example/b", "processed"],
+    ]);
+  });
 });
 
 // ── M04.10 refresh ───────────────────────────────────────────────────────────────────────

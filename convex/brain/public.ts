@@ -6,6 +6,7 @@ import { appError } from "../lib/errors";
 import { orgMutation, orgQuery } from "../lib/functions";
 import { getSetting } from "../lib/settings";
 import { assertSameOrg, requireRole } from "../lib/tenancy";
+import { startSearchIntelligence } from "../seo/start";
 import { getOwnSite } from "../sites/access";
 import { applySiteTransition } from "../sites/internal";
 import { mergeFacts, normalise, type NewFact } from "./facts";
@@ -192,7 +193,9 @@ export const confirmProfile = orgMutation({
     await ctx.db.patch(siteId, { profileVersion: version, updatedAt: now });
     if (site.status === "brain_review") {
       await applySiteTransition(ctx, siteId, "active", "brain_review");
-      // M07: start searchIntelligence here on the first confirm, once that module exists.
+      // First confirm: the site is live, so its first keyword research starts (M07).
+      const live = await ctx.db.get(siteId);
+      if (live) await startSearchIntelligence(ctx, live, { trigger: "onboarding", startedBy: ctx.user._id });
     }
     await audit(ctx, "profile.confirmed", "businessProfiles", current._id, { version: previous[0]?.version ?? null }, { version });
   },

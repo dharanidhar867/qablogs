@@ -34,7 +34,7 @@ function fakeVendors() {
       calls.push({ kind: "embed", inputs: body.input, model: body.model });
       return ok({ data: (body.input as string[]).map((_, i) => ({ index: i, embedding: Array.from({ length: 1024 }, (_, d) => ((d + i) % 5) / 5) })), usage: { total_tokens: 10, cost: 0.000001 } });
     }
-    const task = body.text?.format?.name as string;
+    const task = (body.metadata?.task ?? body.text?.format?.name) as string;
     calls.push({ kind: "llm", task });
     const user = (body.input as Array<{ content: Array<{ text?: string }> }>).at(-1)!.content.map((c) => c.text ?? "").join("");
     let output: unknown;

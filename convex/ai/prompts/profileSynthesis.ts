@@ -26,7 +26,10 @@ export type ProfileSynthesisVars = {
 
 export const profileSynthesisPrompt = definePrompt<ProfileSynthesisVars>({
   task: "profile_synthesis",
-  version: "v1",
+  version: "v2",
+  // The full profile schema compiles to a grammar Anthropic and Azure both reject as too large
+  // (each section alone is fine; the total isn't), so it travels in the prompt. v2: this switch.
+  structuredOutput: "prompt",
   system: [
     {
       id: "rules",

@@ -5,9 +5,11 @@ import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 
-type Status = Doc<"sources">["status"];
+type Status = Doc<"sources">["status"] | "read";
+/** Pages we have the content of, before or after the brain processed them. */
+const hasContent = (s: { status: Doc<"sources">["status"] }) => s.status === "fetched" || s.status === "processed";
 const FILTERS: Array<{ label: string; status?: Status }> = [
-  { label: "Read", status: "fetched" },
+  { label: "Read", status: "read" },
   { label: "All" },
   { label: "Failed", status: "fetch_failed" },
   { label: "Skipped", status: "skipped" },
@@ -75,11 +77,11 @@ export function SourcesList({ siteId, staff = false }: { siteId: Id<"sites">; st
                 </td>
                 <td>
                   {s.status === "skipped" ? (SKIP_LABEL[s.skipReason ?? ""] ?? "skipped") : s.status.replace("_", " ")}
-                  {s.qualityReasons.length > 0 && s.status === "fetched" && <span className="text-xs text-amber-700"> · partial</span>}
+                  {s.qualityReasons.length > 0 && hasContent(s) && <span className="text-xs text-amber-700"> · partial</span>}
                 </td>
                 <td>
                   {s.fetchTier ? (s.fetchTier === 1 ? (s.discoveredVia === "wordpress" ? "WordPress API" : "direct") : "browser") : ""}
-                  {s.status === "fetched" && (
+                  {hasContent(s) && (
                     <button onClick={() => open(s.id)} className="ml-2 text-xs underline">
                       view
                     </button>

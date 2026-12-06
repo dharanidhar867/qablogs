@@ -141,5 +141,6 @@ export const brainTables = {
     updatedAt: v.number(),
   })
     .index("by_site_url", ["siteId", "url"])
+    .index("by_site_published", ["siteId", "publishedAt"])
     .vectorIndex("by_embedding", { vectorField: "embedding", dimensions: EMBEDDING_DIMENSIONS, filterFields: ["vectorKey"] }),
 };

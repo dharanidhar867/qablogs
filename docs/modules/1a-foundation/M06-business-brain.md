@@ -116,7 +116,7 @@ The model in the key also makes re-embedding safe: new rows are written beside t
 
 ## Contracts
 
-`BusinessProfile` zod schema in [convex/brain/types.ts](../../../convex/brain/types.ts) (fields as in architecture §5.2; the app imports it from `@/convex/brain/types`). It is also the structured-output schema for profile synthesis, so every field is required and an absent value is `null`. Ranges that strict JSON schema can't express (formality 1–5, link priority ≥ 1) are checked by `parseBusinessProfile`, which every write uses.
+`BusinessProfile` zod schema in [convex/brain/types.ts](../../../convex/brain/types.ts) (fields as in architecture §5.2; the app imports it from `@/convex/brain/types`). It is also the structured-output schema for profile synthesis, so every field is required and an absent value is `null`. Ranges that strict JSON schema can't express (formality 1–5, link priority ≥ 1) are checked by `parseBusinessProfile`, which every write uses. The full schema is too large for providers to compile as a json_schema grammar, so the prompt sets `structuredOutput: "prompt"` (M01): the schema travels in the prompt and the gateway validates and repairs as usual.
 
 ```ts
 type EvidenceItem = { id: string /* "chunk:<id>" | "fact:<id>" */; text: string; sourceUrl?: string; trust: Trust; score?: number /* rerank 0–1 */; detail?: EvidenceDetail /* debug only */ };

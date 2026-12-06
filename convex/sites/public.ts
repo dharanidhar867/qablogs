@@ -8,6 +8,7 @@ import { orgMutation, orgQuery } from "../lib/functions";
 import { getSetting } from "../lib/settings";
 import { requireRole } from "../lib/tenancy";
 import { startSiteIngestion } from "../ingestion/web/start";
+import { ensureSlots } from "../planning/slots";
 import { getOwnSite } from "./access";
 import { DEFAULT_CADENCE, normaliseCadence, parseLocale, parseSiteUrl, validateCadence, validateTimezone } from "./rules";
 import { approvalPolicyValidator, cadenceValidator, publishModeValidator } from "./schema";
@@ -249,6 +250,8 @@ export const update = orgMutation({
     );
     if (changed.length === 0) return;
     await ctx.db.patch(siteId, { ...patch, updatedAt: Date.now() });
+    // New publishing days, hour or timezone: re-lay the open slots (M08.1).
+    if (changed.includes("cadence") || changed.includes("timezone")) await ensureSlots(ctx, { ...site, ...patch });
     await audit(
       ctx,
       "site.updated",

@@ -79,7 +79,8 @@ function sourceRow(s: Doc<"sources">) {
 
 const listArgs = {
   siteId: v.id("sites"),
-  status: v.optional(sourceStatusValidator),
+  /** A status, or "read": the pages we have the content of, before or after the brain processed them. */
+  status: v.optional(v.union(sourceStatusValidator, v.literal("read"))),
   pageType: v.optional(v.string()),
   paginationOpts: paginationOptsValidator,
 };
@@ -87,17 +88,25 @@ const listArgs = {
 async function listSources(
   ctx: QueryCtx,
   siteId: Doc<"sites">["_id"],
-  args: { status?: Doc<"sources">["status"]; pageType?: string; paginationOpts: { numItems: number; cursor: string | null } },
+  args: { status?: Doc<"sources">["status"] | "read"; pageType?: string; paginationOpts: { numItems: number; cursor: string | null } },
 ) {
   const numItems = Math.min(args.paginationOpts.numItems, 100);
   const opts = { ...args.paginationOpts, numItems };
-  const q = args.status
-    ? ctx.db.query("sources").withIndex("by_site_status", (i) => i.eq("siteId", siteId).eq("status", args.status!))
-    : args.pageType
-      ? ctx.db.query("sources").withIndex("by_site_type", (i) => i.eq("siteId", siteId).eq("pageType", args.pageType!))
-      : ctx.db.query("sources").withIndex("by_site_url", (i) => i.eq("siteId", siteId));
+  const { status, pageType } = args;
+  const q =
+    status === "read"
+      ? // Two statuses can't share one index range: walk the site in URL order and keep both.
+        ctx.db
+          .query("sources")
+          .withIndex("by_site_url", (i) => i.eq("siteId", siteId))
+          .filter((f) => f.or(f.eq(f.field("status"), "fetched"), f.eq(f.field("status"), "processed")))
+      : status
+        ? ctx.db.query("sources").withIndex("by_site_status", (i) => i.eq("siteId", siteId).eq("status", status))
+        : pageType
+          ? ctx.db.query("sources").withIndex("by_site_type", (i) => i.eq("siteId", siteId).eq("pageType", pageType))
+          : ctx.db.query("sources").withIndex("by_site_url", (i) => i.eq("siteId", siteId));
   const page = await q.paginate(opts);
-  const rows = args.status && args.pageType ? page.page.filter((s) => s.pageType === args.pageType) : page.page;
+  const rows = status && pageType ? page.page.filter((s) => s.pageType === pageType) : page.page;
   return { ...page, page: rows.map(sourceRow) };
 }
 
