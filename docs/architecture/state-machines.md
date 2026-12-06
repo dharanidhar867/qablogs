@@ -22,6 +22,10 @@ Weekly refreshes don't change `sites.status`. They are tracked by `crawlRuns.sta
 
 `discovered → selected | skipped` · `selected → fetching → fetched | fetch_failed` · `fetched → processed` (chunked, embedded and facts extracted by M06) · `processed → stale` (hash changed at refresh) → `fetching`
 
+## Keyword research run (`seoRuns.status`, owner M07)
+
+`running → completed | failed | cancelled`. Started on the owner's first profile confirm (`onboarding`), monthly, or by staff (`manual`); one run per site at a time. A failed or cancelled run that staff restart (M02) goes back to `running` at its next stage and can still complete; only `completed` is final. The site's status never changes.
+
 ## Topic (`topics.status`, owner M08)
 
 ```mermaid
@@ -35,6 +39,10 @@ stateDiagram-v2
     in_production --> done: post published
     in_production --> approved: post cancelled, topic back to backlog
 ```
+
+## Calendar slot (`calendarSlots.status`, owner M08)
+
+`open → filled` (topic placed, M08.4) `→ producing` (post production starts at T − leadDays) `→ published` · `open | filled → skipped` (no approved topic at T−7) · `filled → open` (topic moved off the slot). Slots are created `open` for the planning horizon (M08.1); a future `open` slot with no topic or post is deleted when the cadence or timezone no longer includes it.
 
 ## Post (`posts.status`, owner M10 with transitions called by M09–M15)
 

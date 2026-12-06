@@ -54,6 +54,28 @@ calendarSlots: defineTable({
 }).index("by_site_publishAt", ["siteId", "publishAt"]),
 ```
 
+### As built (M08.1)
+
+Tables in [planning/schema.ts](../../../convex/planning/schema.ts). Differences from the sketch above:
+
+- `topics.dedupeEmbedding` is optional (the dedupe guard sets it, M08.3) and comes with `embeddingModel` and `vectorKey` ("<siteId>|<model>", as in the brain): vector filters can’t AND two fields, and the key keeps one site’s vectors of one model together. The `by_dedupe` index filters on `vectorKey`. No `createdAt`: `_creationTime` serves.
+- `calendarSlots.postId` is a string until the posts table arrives (M10.1). `calendarSlots.localDate` ("YYYY-MM-DD" in the site’s timezone) was added for display and cadence checks.
+- `planningRuns.status` is `running | completed | failed | cancelled`, with `lastError`, `startedBy` and `endedAt`.
+
+**Slots** ([planning/rules.ts](../../../convex/planning/rules.ts), pure; [planning/slots.ts](../../../convex/planning/slots.ts)):
+
+- `slotTimes`: from the site’s local today, one slot per cadence weekday at `publishHourLocal` in its timezone, for `planning.horizonWeeks` + 1 weeks, later than now. Local time → UTC with `Intl` (no library). On daylight-saving days a repeated hour is its first occurrence and a skipped hour becomes the hour before.
+- `ensureSlots` / `planning.slots.ensure` (internalMutation): inserts the missing `open` slots; deletes future `open` slots with no topic or post that no longer fit; leaves taken slots where they are (moving them reschedules jobs, M08.4). Idempotent. Only `active` sites get slots.
+- Runs when a site goes `active` (M03 `applySiteTransition`: profile confirmed, or resumed) and when the owner changes the cadence or timezone (`sites.public.update`). The daily cron (M08.5) will keep the window rolling. Operator: `npx convex run planning/slots:ensure {siteId:…}`.
+
+### As built (M08.2)
+
+- **Start** ([planning/start.ts](../../../convex/planning/start.ts)): `startTopicPlanning(site, { reason, count?, startedBy? })` needs a live site, a confirmed profile and a scored cluster set (M07); one run per site at a time. `count` defaults to the backlog arithmetic (architecture §7.1): `postsPerWeek × planning.horizonWeeks` minus proposed, approved and scheduled topics, at most `planning.maxTopicsPerRun` (12); 0 starts nothing. Operator: `npx convex run planning/internal:startForSite '{"siteId":"…"}'` (optional `count`, `reason`). Nothing starts runs by itself yet: the backlog cron (M08.5) will, including the first plan after onboarding.
+- **Inputs** ([planning/inputs.ts](../../../convex/planning/inputs.ts), `gather`, an internalQuery: no vector search needed): the profile's planning parts (offerings, places, audiences, USPs, CTAs, link targets, pillars, gaps, YMYL categories); the `planning.planClusters` (40) best **active** clusters of the current scored set (`seo/clusters.ts` `currentScoredSet`, shared with the Opportunities view), each with a ref (c1…), metrics, its primary keyword's intent and funnel, covering page and up to 12 keywords; the `planning.inventoryMax` (150) most recent inventory posts (new index `contentInventory.by_site_published`); topics of the last `planning.recentTopicDays` (90) days, any status; the month and year in the site's timezone; `planning.funnelMix`; the count. GSC signals (M07.4) and refresh cards (M17) join later.
+- **Prompt** ([ai/prompts/topicPlan.ts](../../../convex/ai/prompts/topicPlan.ts), `topic_plan` v1, Opus high, streamed): rules (cached 1h), then the profile as untrusted material (cached 5m); clusters, inventory, earlier topics and the count in the user message. Output `{ topics: TopicCard[] }`: cluster ref, kind, refresh URL, 3 titles, keywords, questions, intent, funnel (`tofu | mofu | bofu`, lower-case as in M07), content type, persona, angle, positioning note, pillar, offerings, CTA, link targets. `targetWordCount` and `evidenceHints` are left to the brief (M09).
+- **Card checks** ([planning/cards.ts](../../../convex/planning/cards.ts), pure): dropped when the cluster ref is unknown or used twice, a refresh target isn't an inventory post (or the cluster's covering page), or past the count. Titles: the first ≤ 60 characters is `chosenTitle`, else the shortest. Offerings and pillar matched to the profile; link targets limited to profile link targets and inventory URLs (≤ 6); a CTA URL from elsewhere is replaced by the primary CTA, else the homepage. Scores come from the cluster. Tier is `standard` until M08.3.
+- **Workflow** ([planning/workflow.ts](../../../convex/planning/workflow.ts)): `starting` → `planning` (one action: gather, call, check, save) → `finishing`. Saving is once per run (`planningRuns.savedAt`), so a retried or restarted step neither calls the model nor saves again. Topics are saved `proposed`; `planningRuns` gets `produced`, `rejectedByGuards` (cards dropped by the checks, for now) and `costUsd`. Dropped cards are logged (`topic_plan_rejected`).
+
 ## Functions
 
 | Function | Type | Description |
@@ -94,7 +116,7 @@ If a slot reaches T−7 with no approved topic: take the best approved backlog t
 
 ## Settings
 
-`planning.horizonWeeks` (3), `planning.leadDays` (7; +3 advanced), `planning.funnelMix`, `planning.maxConsecutivePillar` (2), `planning.dedupeReject` (0.90), `planning.dedupeJudge` (0.80)
+`planning.horizonWeeks` (3), `planning.leadDays` (7; +3 advanced), `planning.planClusters` (40), `planning.inventoryMax` (150), `planning.recentTopicDays` (90), `planning.maxTopicsPerRun` (12), `planning.funnelMix`, `planning.maxConsecutivePillar` (2), `planning.dedupeReject` (0.90), `planning.dedupeJudge` (0.80)
 
 ## Acceptance criteria
 
@@ -106,8 +128,8 @@ If a slot reaches T−7 with no approved topic: take the best approved backlog t
 
 ## Task checklist
 
-- [ ] **M08.1** Tables + slot generation from cadence/timezone
-- [ ] **M08.2** Inputs gathering + topic_plan prompt + schema
+- [x] **M08.1** Tables + slot generation from cadence/timezone
+- [x] **M08.2** Inputs gathering + topic_plan prompt + schema
 - [ ] **M08.3** Guards: dedupe, tier, quota (quota calls a stub `billing.quota.check` using the plan default until M16.5)
 - [ ] **M08.4** Slot filling with balance rules + job scheduling/cancelling
 - [ ] **M08.5** Backlog cron

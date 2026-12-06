@@ -3,7 +3,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import { expectAppError, newTest } from "../test.helpers";
 import { checkAttachments, jsonSchemaFor, stripFences } from "./gateway";
-import { buildInput, definePrompt, untrusted } from "./prompts";
+import { buildInput, definePrompt, untrusted, withSchemaInstruction } from "./prompts";
 
 type Captured = { url: string; body: Record<string, unknown>; headers: Record<string, string> };
 
@@ -129,6 +129,41 @@ describe("runAi via the smoke test", () => {
     expect(run).toMatchObject({ outcome: "error", errorCode: "INSUFFICIENT_CREDITS", costUsd: 0 });
   });
 
+  test("a grammar too large for the provider switches to the schema in the prompt", async () => {
+    const t = newTest();
+    const tooLarge = () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "invalid_prompt",
+            message: "Provider 'azure' rejected the request: The compiled grammar is too large, which would cause performance issues.",
+          },
+        }),
+        { status: 400 },
+      );
+    queue.push(tooLarge, () => okResponse('```json\n{"ok":true,"sum":5}\n```'));
+    const result = await t.action(internal.ai.gateway.smokeTest, {});
+    expect(result).toMatchObject({ ok: true, sum: 5, attempts: 2 });
+
+    expect(calls[0].body.text).toMatchObject({ format: { type: "json_schema" } });
+    expect(calls[1].body.text).toBeUndefined();
+    const input = calls[1].body.input as Array<{ role: string; content: Array<{ text: string }> }>;
+    expect(input.map((m) => m.role)).toEqual(["developer", "developer", "user"]);
+    expect(input[1].content[0].text).toContain("<json_schema>");
+    expect(input[1].content[0].text).toContain('"sum"');
+    expect((await runs(t)).map((r) => [r.outcome, r.errorCode ?? null])).toEqual([
+      ["error", "VENDOR_ERROR"],
+      ["ok", null],
+    ]);
+  });
+
+  test("other 400s still fail without switching", async () => {
+    const t = newTest();
+    queue.push(() => new Response(JSON.stringify({ error: { code: "invalid_prompt", message: "bad input" } }), { status: 400 }));
+    await expectAppError(t.action(internal.ai.gateway.smokeTest, {}), "VENDOR_ERROR");
+    expect(calls).toHaveLength(1);
+  });
+
   test("streams when asked and reads the SSE terminal event", async () => {
     const t = newTest();
     const sse = [
@@ -188,6 +223,22 @@ describe("prompt helpers", () => {
     expect(() => definePrompt({ task: "draft", version: "v1", system: [1, 2, 3, 4, 5].map(() => sys("1h")), user: () => "" })).toThrow();
     expect(() => definePrompt({ task: "draft", version: "1", system: [], user: () => "" })).toThrow();
     expect(() => definePrompt({ task: "draft", version: "v2", system: [sys("1h"), sys("5m")], user: () => "" })).not.toThrow();
+  });
+
+  test("withSchemaInstruction puts the schema after the system blocks, before the user message", () => {
+    const p = definePrompt<{ q: string }>({
+      task: "profile_synthesis",
+      version: "v1",
+      system: [{ id: "a", text: () => "rules", cache: "1h" }],
+      user: ({ q }) => q,
+    });
+    const base = buildInput(p, { q: "go" });
+    const input = withSchemaInstruction(base, { type: "object", properties: { name: { type: "string" } } });
+    expect(input.map((m) => m.role)).toEqual(["developer", "developer", "user"]);
+    expect(input[0]).toEqual(base[0]);
+    const text = JSON.stringify(input[1].content);
+    expect(text).toContain("json_schema");
+    expect(text).not.toContain("cache_control");
   });
 
   test("buildInput marks cached blocks and appends attachments", () => {

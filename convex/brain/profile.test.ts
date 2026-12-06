@@ -84,7 +84,7 @@ function fakeVendors() {
     if (url.includes("openrouter.ai")) {
       return ok({ data: (body.input as string[]).map((_, i) => ({ index: i, embedding: Array.from({ length: 1024 }, (_, d) => ((d * (i + 1)) % 5) / 5) })), usage: { total_tokens: 10, cost: 0.000001 } });
     }
-    const task = body.text?.format?.name as string;
+    const task = (body.metadata?.task ?? body.text?.format?.name) as string;
     const user = (body.input as Array<{ content: Array<{ text?: string }> }>).at(-1)!.content.map((c) => c.text ?? "").join("");
     let output: unknown;
     if (task === "chunk_context") {
@@ -96,6 +96,11 @@ function fakeVendors() {
         ? { facts: [{ type: "price", subject: "Implants", value: "₹25,000 per tooth", quote: "Implants start at ₹25,000 per tooth", chunk: "c0", confidence: 0.9 }] }
         : { facts: [] };
     } else if (task === "profile_synthesis") {
+      // The profile grammar is too large for providers, so its schema travels in the prompt.
+      const asks = JSON.stringify(body.input);
+      if (body.text !== undefined || !asks.includes("json_schema") || !asks.includes("proofPoints")) {
+        throw new Error("profile_synthesis should send its schema in the prompt, not as text.format");
+      }
       profileCalls++;
       const sourceIds = [...user.matchAll(/<source_material id="(s:[^"]+)"/g)].map((m) => m[1]);
       const factIds = [...user.matchAll(/(f:[a-z0-9]+) \| price/g)].map((m) => m[1]);

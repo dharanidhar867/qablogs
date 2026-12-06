@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { RetrievalPlayground } from "@/components/brain/RetrievalPlayground";
+import { Opportunities, SeoRunPanel } from "@/components/seo/Opportunities";
 import { SourcesList } from "@/components/sites/SourcesList";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -56,6 +57,14 @@ export function AdminSiteDetail() {
       <section className="flex flex-col gap-2">
         <h2 className="font-medium">Sources</h2>
         <SourcesList siteId={id} staff />
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="font-medium">Keyword research</h2>
+        <SeoRunPanel siteId={id} />
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="font-medium">Opportunities</h2>
+        <Opportunities siteId={id} staff />
       </section>
       <section className="flex flex-col gap-2">
         <h2 className="font-medium">Retrieval playground</h2>

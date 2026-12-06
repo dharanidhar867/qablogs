@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
 import { appError } from "../lib/errors";
+import { ensureSlots } from "../planning/slots";
 import { canTransitionSite, type SiteStatus } from "./rules";
 import { siteStatusValidator } from "./schema";
 
@@ -25,6 +26,8 @@ export async function applySiteTransition(ctx: MutationCtx, siteId: Id<"sites">,
   if (site.status === to) return;
   if (!canTransitionSite(site.status, to)) throw appError("INVALID_TRANSITION", `Site cannot go from ${site.status} to ${to}`);
   await ctx.db.patch(siteId, { status: to, updatedAt: Date.now() });
+  // A site going live (profile confirmed, or resumed) gets its publishing slots (M08.1).
+  if (to === "active") await ensureSlots(ctx, { ...site, status: to });
 }
 
 export const getForUrlCheck = internalQuery({

@@ -69,7 +69,7 @@ const result = await runAi(ctx, {
 | `routing.model.fallbacks` | `route.fallbackModels` (empty by default) |
 | `reasoning.effort` | from the route (always explicit) |
 | `max_output_tokens` | from the route. It includes reasoning tokens; on `incomplete` + `max_output_tokens` it retries once at 2× (cap 128k) |
-| `text.format` | `{ type: "json_schema", name: <task>, schema: zod→JSON Schema draft-7, strict: true }` when a schema is given |
+| `text.format` | `{ type: "json_schema", name: <task>, schema: zod→JSON Schema draft-7, strict: true }` when a schema is given. Providers compile it into a grammar and reject large ones ("The compiled grammar is too large": Anthropic and Azure both do, for the full BusinessProfile). Then the schema goes in a developer message before the user message instead, with no `text.format`, and the usual validation and repair still apply. A prompt opts in up front with `structuredOutput: "prompt"`; otherwise the gateway switches by itself on that error (the rejected attempt is logged as `error`, cost 0) |
 | `stream` | `true` when the route's mode is `stream`. Long outputs avoid gateway timeouts; the SSE terminal event supplies usage and cost |
 | `metadata` / `safety_identifier` | task, prompt version, orgId |
 

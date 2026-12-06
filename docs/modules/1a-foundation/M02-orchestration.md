@@ -1,6 +1,6 @@
 # M02: Orchestration
 
-**Status: built**, except **M02.5** (slot scheduling), which waits for Topic Planning (see BUILD-PLAN). This spec describes the code as implemented.
+**Status: built.** M02.5 (slot scheduling) was built with Topic Planning (see BUILD-PLAN). This spec describes the code as implemented.
 
 **Purpose:** run multi-step pipelines durably, cap concurrency per external provider, rate-limit politely, and schedule everything (crons + exact-time jobs).
 
@@ -18,6 +18,7 @@
 | `convex/pools.ts` | `pools` (one `Workpool` per provider), `POOL_CONFIG`, `vPoolName`, **`retryable(handler)`** |
 | `convex/limits.ts` | `rateLimiter`, `crawlLimitConfig(rps, crawlDelaySec?)`, **`takeToken(ctx, name, opts)`** |
 | `convex/workflows.ts` | `workflow` (the `WorkflowManager` every module defines its workflows with) |
+| `convex/ops/slotJobs.ts` | **`scheduleSlotJobs`**, **`cancelSlotJobs`**, `slotJob`, `jobState`, `placeholderSlotJob` (M02.5) |
 | `convex/ops/schema.ts` | `workflowRuns` (run registry), `fanOuts` (completion counters), `demoProbes` |
 | `convex/ops/runs.ts` | **`startWorkflow`**, **`reportProgress`**, `runForEntity`, `restartRun`, `cancelRun`, `onWorkflowComplete`; CLI `restart` / `cancel` |
 | `convex/ops/fanout.ts` | **`fanOut(ctx, …)`**, **`awaitFanOut(step, name)`**, `onItemComplete` |
@@ -138,10 +139,15 @@ Each module adds its own cron when it lands. All the planned ones are listed in 
 
 **Workflow cleanup:** the component keeps step journals forever. `cleanupFinished` deletes the journals and fan-out counters of runs that finished more than `ops.workflowRetentionDays` ago. The `workflowRuns` row stays, marked `cleanedUp`.
 
-## Exact-time scheduling (M02.5: not built yet)
+## Exact-time scheduling (M02.5)
 
-- Calendar slots schedule `postProduction` at `T − leadDays` and `publish` at `T` with `ctx.scheduler.runAt`. The scheduled function IDs are stored in `calendarSlots.scheduledJobIds`.
-- Moving or cancelling a slot calls `ctx.scheduler.cancel(id)` and reschedules. Times are computed in the site's timezone and stored as UTC ms.
+[ops/slotJobs.ts](../../../convex/ops/slotJobs.ts). Each calendar slot (M08) has two scheduled functions, stored on the slot as `productionJobId` and `publishJobId`. Slot times are computed in the site's timezone and stored as UTC ms (M08.1).
+
+- `scheduleSlotJobs(ctx, slotId, { production, publish, leadDays })`: production at `publishAt − leadDays` (straight away if that has passed), publishing at `publishAt`, with `ctx.scheduler.runAt`. The functions come in as `slotJob(fn, args)`, so M02 doesn't depend on M10/M15. Call it after placing a topic on a slot or moving the slot.
+- **Exactly once:** each job's state is read from `_scheduled_functions`. A pending job is cancelled and scheduled again at the new time; a job that started or finished is kept and never scheduled again (moving a slot whose post is already in production only moves publishing); a failed or cancelled one is scheduled again.
+- `cancelSlotJobs(ctx, slotId)`: cancels the jobs that haven't started and clears their ids; reports a started one (`"started"`) so the caller can decide.
+- `placeholderSlotJob` (internalMutation, logs only) is the job target until `postProduction` (M10.2) and `publish` (M15.5) exist, so M08.4 can schedule real jobs now.
+- Tests (`ops/slotJobs.test.ts`): times, lead time already passed, moving a slot three times leaves one job of each kind (each runs once), a production job that already ran is kept, cancel, bad lead time.
 
 ## Stuck sweeper
 
@@ -179,7 +185,7 @@ For a stuck run, the sweeper sets `stuckAt` and logs a `workflow_stuck` JSON ale
 - [x] A restarted workflow resumes from the last completed step without duplicate work (test + live: completed steps replay; the fan-out doesn't re-enqueue). The workflow component keeps runs durable across deployment restarts. Re-check with real ingestion in M04.9 ("no duplicate pages").
 - [ ] 50 sites onboarding at once never exceed any pool's parallelism. The cap is verified per pool (demo: max active = maxParallelism). Run the 50-site load test with mocked vendors once M04.9 exists.
 - [x] Per-domain crawl rate never exceeds 1 request/sec, or `Crawl-delay`: capacity-1 token bucket per domain, tested. M04 must call `takeToken` before every fetch.
-- [ ] A rescheduled slot cancels the old jobs: no double production, no double publish (M02.5).
+- [x] A rescheduled slot cancels the old jobs: no double production, no double publish (M02.5, tested; re-check end to end with M08.4).
 
 ## Task checklist
 
@@ -187,6 +193,6 @@ For a stuck run, the sweeper sets `stuckAt` and logs a `workflow_stuck` JSON ale
 - [x] **M02.2** Workflow manager setup + helper for progress updates (`workflows.ts`, `ops/runs.ts`)
 - [x] **M02.3** Completion-counter fan-out helper (`fanOut` + `awaitFanOut`, `ops/fanout.ts`)
 - [x] **M02.4** `crons.ts` with fan-out spreader (`spreadOverWindow`); module crons added by their modules
-- [ ] **M02.5** Slot scheduling helpers (`scheduleSlotJobs`, `cancelSlotJobs`): with Topic Planning
+- [x] **M02.5** Slot scheduling helpers (`scheduleSlotJobs`, `cancelSlotJobs`, `ops/slotJobs.ts`): with Topic Planning
 - [x] **M02.6** Stuck sweeper + per-stage duration settings (+ journal cleanup)
 - [x] **M02.7** Admin screen: workflows by status, cancel/restart buttons (`/admin/workflows`)

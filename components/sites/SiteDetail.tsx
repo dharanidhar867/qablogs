@@ -56,9 +56,14 @@ export function SiteDetail() {
         </div>
       )}
       {(site.status === "active" || site.status === "paused") && (
-        <Link href={`/sites/${site.id}/business`} className="self-start text-sm underline">
-          Your business profile
-        </Link>
+        <div className="flex gap-4 text-sm">
+          <Link href={`/sites/${site.id}/business`} className="underline">
+            Your business profile
+          </Link>
+          <Link href={`/sites/${site.id}/opportunities`} className="underline">
+            Opportunities
+          </Link>
+        </div>
       )}
       <UrlCheck site={site} />
       <Checklist site={site} isOwner={isOwner} />

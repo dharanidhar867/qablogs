@@ -91,9 +91,89 @@ export const SETTINGS_DEFAULTS = {
   "brain.resynthChangedShare": 0.2,
   /** …or when the last synthesis is this many days old. */
   "brain.resynthMaxAgeDays": 90,
+  // M07 Search Intelligence
+  /** Days a keywordCache row (volume, KD, intent) is reused before DataForSEO is asked again. */
+  "seo.keywordCacheTtlDays": 30,
+  /** Days a SERP snapshot is reused (clustering and briefs). */
+  "seo.serpCacheTtlDays": 14,
+  /** Most seeds one run expands (profile first, then LLM, then competitor keywords). */
+  "seo.maxSeeds": 300,
+  /** Competitors whose rankings feed the seeds (owner-entered first). */
+  "seo.seedCompetitors": 5,
+  /** Keywords taken per competitor (its top-20 rankings, highest volume first). */
+  "seo.competitorSeedLimit": 100,
+  /** Most keywords one run keeps after expansion (seeds included), highest volume first. */
+  "seo.maxKeywords": 3000,
+  /** Results per keyword_ideas call (one call per 200 seeds; max 1000). */
+  "seo.ideasLimit": 1000,
+  /** Highest-volume seeds also expanded with related_keywords and keyword_suggestions (2 calls each). */
+  "seo.expandSeeds": 20,
+  /** Results per related_keywords / keyword_suggestions call. */
+  "seo.expandLimit": 100,
+  /** Monthly searches below which a keyword is dropped: local businesses… */
+  "seo.minVolumeLocal": 10,
+  /** …and everyone else. */
+  "seo.minVolumeNational": 50,
+  /** Relevance (0–1, keyword_relevance) below which a keyword is dropped. */
+  "seo.minRelevance": 0.5,
+  /** Keywords per keyword_relevance call. */
+  "seo.relevanceBatch": 200,
+  /** KD ceiling of a site without enough top-10 rankings to measure (new sites); also the floor. */
+  "seo.defaultKdCeiling": 20,
+  /** Top-10 rankings with a KD needed before the site's own ceiling replaces the default. */
+  "seo.strengthMinKeywords": 10,
+  /** Most of the site's own top-10 rankings fetched for the estimate (highest volume first). */
+  "seo.strengthRankedLimit": 500,
+  /** Kept keywords (highest volume × relevance) whose Google top 10 is fetched for clustering. */
+  "seo.serpShortlist": 300,
+  /** Shared top-10 URLs that put two keywords in one cluster. */
+  "seo.serpOverlapMin": 3,
+  /** Cosine similarity for the embedding fallback (keywords without SERP data). */
+  "seo.embedClusterMin": 0.85,
+  /** Most keywords without SERP data clustered by embedding (highest priority first); the rest stay unclustered. */
+  "seo.embedClusterMax": 1000,
+  /** Most keywords in one cluster. */
+  "seo.clusterMaxKeywords": 50,
+  /** Clusters per cluster_name call. */
+  "seo.clusterNameBatch": 40,
+  /** Expected click-through rate by Google position (desktop organic, industry averages). */
+  "seo.ctrCurve": { "1": 0.28, "2": 0.15, "3": 0.1, "4": 0.07, "5": 0.05, "6": 0.04, "7": 0.03, "8": 0.025, "9": 0.02, "10": 0.018 } as Record<string, number>,
+  /** Position a new post is assumed to reach, for traffic potential (until GSC gives real ones). */
+  "seo.realisticPosition": 4,
+  /** Value of a cluster by its primary keyword's intent. */
+  "seo.intentWeights": { transactional: 1, commercial: 0.8, informational: 0.5, navigational: 0.1, unknown: 0.5 } as Record<string, number>,
+  /** KD above the site's ceiling at which winnability reaches 0. */
+  "seo.winnabilityFalloff": 25,
+  /** Highest-scoring clusters checked for an existing page covering them. */
+  "seo.coverageCheckMax": 300,
+  /** Similarity to an inventory post above which a cluster counts as covered. */
+  "seo.coverageMinSimilarity": 0.75,
+  /** Active derived competitors a site without owner-named ones gets (M07.10). */
+  "seo.derivedCompetitors": 5,
+  /** Shortlisted keywords a domain must rank top 10 for to count as a competitor. */
+  "seo.competitorMinKeywords": 3,
+  /**
+   * Never competitors: directories, marketplaces, social and media. Comma-separated; an entry with a
+   * dot is a domain (and its subdomains), one without is a brand on any TLD. Gov/edu sites are excluded too.
+   */
+  "seo.directoryBlocklist":
+    "wikipedia,wikihow,youtube,facebook,instagram,linkedin,twitter,x.com,tiktok,pinterest,reddit,quora,medium,tumblr," +
+    "yelp,tripadvisor,yellowpages,justdial,sulekha,indiamart,tradeindia,practo,lybrate,zocdoc,healthgrades,houzz,angi,thumbtack,bark,clutch,designrush,goodfirms,g2,capterra,trustpilot,glassdoor,indeed,naukri,ambitionbox,upwork,fiverr,freelancer," +
+    "amazon,flipkart,ebay,etsy,alibaba,aliexpress,walmart,meesho,myntra,snapdeal," +
+    "google,apple,microsoft,bing,yahoo,forbes,nytimes,bbc,cnn,theguardian,hindustantimes,timesofindia,indiatimes,ndtv,economictimes,livemint,healthline,webmd,mayoclinic,clevelandclinic,nih.gov,investopedia,nerdwallet,hubspot,shopify,wordpress,blogspot,wix,canva",
   // M08 Topic Planning
   "planning.horizonWeeks": 3,
   "planning.leadDays": 7,
+  /** Highest-scoring active clusters the topic planner chooses from. */
+  "planning.planClusters": 40,
+  /** Most recent inventory posts (title + summary) shown to the planner. */
+  "planning.inventoryMax": 150,
+  /** Days of earlier topics shown to the planner, so it doesn't repeat them. */
+  "planning.recentTopicDays": 90,
+  /** Target share of posts per funnel stage (architecture §7.2). */
+  "planning.funnelMix": { tofu: 0.5, mofu: 0.3, bofu: 0.2 } as Record<string, number>,
+  /** Most topics one planning run asks for. */
+  "planning.maxTopicsPerRun": 12,
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS_DEFAULTS;

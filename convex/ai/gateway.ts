@@ -12,7 +12,7 @@ import {
   type ConcentrateResponse,
   type InputMessage,
 } from "./concentrate";
-import { buildInput, type Attachment, type PromptDef } from "./prompts";
+import { buildInput, withSchemaInstruction, type Attachment, type PromptDef } from "./prompts";
 import { smokeTestCachedPrompt, smokeTestPrompt, smokeTestSchema } from "./prompts/smokeTest";
 import type { Tier } from "./tasks";
 
@@ -62,6 +62,11 @@ export function stripFences(text: string): string {
   const t = text.trim();
   const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return m ? m[1] : t;
+}
+
+/** A provider refused to compile the json_schema grammar ("The compiled grammar is too large…"). */
+export function isGrammarTooLarge(e: unknown): boolean {
+  return isAppError(e) && e.data.code === "VENDOR_ERROR" && /compiled grammar is too large/i.test(e.data.message);
 }
 
 function schemaName(task: string): string {
@@ -143,9 +148,14 @@ export async function runAi<V, T = string>(ctx: ActionCtx, input: RunInput<V, T>
   let maxOutputTokens = Math.min(input.maxOutputTokens ?? route.maxOutputTokens, MAX_OUTPUT_CAP);
   let repairsLeft = pre.maxRepairAttempts;
   let lengthRetryUsed = false;
-  const format = schema
-    ? ({ type: "json_schema", name: schemaName(prompt.task), schema: jsonSchemaFor(schema), strict: true } as const)
+  const jsonSchema = schema ? jsonSchemaFor(schema) : undefined;
+  const format = jsonSchema
+    ? ({ type: "json_schema", name: schemaName(prompt.task), schema: jsonSchema, strict: true } as const)
     : undefined;
+  // Native json_schema unless the prompt opts out; flips to the prompt route if a provider rejects
+  // the compiled grammar as too large (deterministic, so retrying natively can't help).
+  let nativeFormat = prompt.structuredOutput !== "prompt";
+  if (jsonSchema && !nativeFormat) messages = withSchemaInstruction(messages, jsonSchema);
 
   const base = {
     orgId: context.orgId,
@@ -165,7 +175,7 @@ export async function runAi<V, T = string>(ctx: ActionCtx, input: RunInput<V, T>
       input: messages,
       max_output_tokens: maxOutputTokens,
       reasoning: { effort: route.effort },
-      ...(format ? { text: { format } } : {}),
+      ...(format && nativeFormat ? { text: { format } } : {}),
       ...(route.mode === "stream" ? { stream: true } : {}),
       metadata: { task: prompt.task, promptVersion: prompt.version, ...(context.orgId ? { orgId: context.orgId } : {}) },
       ...(context.orgId ? { safety_identifier: context.orgId } : {}),
@@ -191,6 +201,11 @@ export async function runAi<V, T = string>(ctx: ActionCtx, input: RunInput<V, T>
         errorCode: isAppError(e) ? e.data.code : "UNKNOWN",
         error: (isAppError(e) ? e.data.message : String(e)).slice(0, 1000),
       });
+      if (jsonSchema && nativeFormat && isGrammarTooLarge(e)) {
+        nativeFormat = false;
+        messages = withSchemaInstruction(messages, jsonSchema);
+        continue;
+      }
       throw e;
     }
 

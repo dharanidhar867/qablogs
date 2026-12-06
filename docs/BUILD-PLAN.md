@@ -123,15 +123,15 @@ Goal: for a confirmed site, the system plans topics and produces publish-ready p
 
 Specs: [M07](modules/1b-content-engine/M07-search-intelligence.md)
 
-- [ ] **M07.1** SEO tables + run workflow skeleton
-- [ ] **M07.2** DataForSEO client with cache-through + cost tracking
-- [ ] **M07.5** Seed builder (profile, competitors, LLM; GSC seeds added in milestone 12)
-- [ ] **M07.6** Expansion + metrics + filter
-- [ ] **M07.7** Site strength estimate
-- [ ] **M07.8** SERP-overlap clustering + embedding fallback + naming
-- [ ] **M07.9** Scoring + coverage detection
-- [ ] **M07.10** Competitor derivation
-- [ ] **M07.11** Opportunities view
+- [x] **M07.1** SEO tables + run workflow skeleton
+- [x] **M07.2** DataForSEO client with cache-through + cost tracking
+- [x] **M07.5** Seed builder (profile, competitors, LLM; GSC seeds added in milestone 12)
+- [x] **M07.6** Expansion + metrics + filter
+- [x] **M07.7** Site strength estimate
+- [x] **M07.8** SERP-overlap clustering + embedding fallback + naming
+- [x] **M07.9** Scoring + coverage detection
+- [x] **M07.10** Competitor derivation
+- [x] **M07.11** Opportunities view
 
 **Done when:**
 - a confirmed local-business site gets ≥ 15 scored clusters that a person agrees are sensible
@@ -141,9 +141,9 @@ Specs: [M07](modules/1b-content-engine/M07-search-intelligence.md)
 
 Specs: [M08](modules/1b-content-engine/M08-topic-planning.md), [M02](modules/1a-foundation/M02-orchestration.md)
 
-- [ ] **M08.1** Topic tables + slot generation from cadence/timezone
-- [ ] **M02.5** Slot scheduling helpers (`scheduleSlotJobs`, `cancelSlotJobs`)
-- [ ] **M08.2** Inputs gathering + `topic_plan` prompt + schema
+- [x] **M08.1** Topic tables + slot generation from cadence/timezone
+- [x] **M02.5** Slot scheduling helpers (`scheduleSlotJobs`, `cancelSlotJobs`)
+- [x] **M08.2** Inputs gathering + `topic_plan` prompt + schema
 - [ ] **M08.3** Guards: dedupe, tier, quota (stub)
 - [ ] **M08.4** Slot filling with balance rules + job scheduling/cancelling
 - [ ] **M08.5** Backlog cron
